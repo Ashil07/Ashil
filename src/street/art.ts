@@ -31,6 +31,25 @@ export function texture(c: HTMLCanvasElement) {
   return t;
 }
 
+/** Pictures that are out of sight when the page opens. They are painted one at a time right after it. */
+const waiting: (() => THREE.Texture)[] = [];
+export const nextPainting = () => waiting.shift();
+
+function later(w: number, h: number, paint: (g: Ctx) => void, now = false) {
+  const [c, g] = canvas(w, h);
+  const t = texture(c);
+  const run = () => { paint(g); t.needsUpdate = true; return t; };
+  if (now) run(); else waiting.push(run);
+  return t;
+}
+
+/** The largest size, up to `size`, at which the words fit the space. */
+function fit(g: Ctx, text: string, size: number, room: number, font = SIGN) {
+  g.font = `${size}px ${font}`;
+  const best = Math.min(size, Math.floor((size * room) / g.measureText(text).width));
+  g.font = `${best}px ${font}`;
+}
+
 function rays(g: Ctx, x: number, y: number, n: number, color: string) {
   g.fillStyle = color;
   for (let i = 0; i < n; i++) {
@@ -502,116 +521,112 @@ const paintings: Record<string, (g: Ctx) => void> = {
 };
 
 /** Paint, worn off along the ridges of the slats, over the scanned steel. */
-export function shutterArt(shop: Shop, steel: CanvasImageSource, seed: number, repeat: [number, number]) {
-  const [art, a] = canvas(W, H, true);
-  const r = seeded(seed);
-  paintings[shop.id](a);
-  a.drawImage(ink(art), 0, 0);
-  a.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 260; i++) {
-    const low = Math.pow(r(), 0.6);
-    a.fillStyle = `rgba(0,0,0,${0.15 + r() * 0.6})`;
-    a.fillRect(r() * W, low * H, 4 + r() * r() * 80, 1 + r() * 2.5);
-  }
-  for (let i = 0; i < 16; i++) {
-    a.fillStyle = `rgba(0,0,0,${r() * 0.12})`;
-    a.beginPath();
-    a.ellipse(r() * W, H - r() * r() * H, 20 + r() * 90, 6 + r() * 22, 0, 0, 7);
-    a.fill();
-  }
-  const [c, g] = canvas(W, H);
-  const tw = W / repeat[0];
-  const th = H / repeat[1];
-  const tile = () => {
-    for (let y = H - th; y > -th; y -= th) for (let x = 0; x < W; x += tw) g.drawImage(steel, x, y, tw, th);
-  };
-  tile();
-  g.globalAlpha = 0.94;
-  g.drawImage(art, 0, 0);
-  g.globalAlpha = 0.5;
-  g.globalCompositeOperation = 'overlay';
-  tile();
-  g.globalAlpha = 1;
-  g.globalCompositeOperation = 'multiply';
-  const grime = g.createLinearGradient(0, 0, 0, H);
-  grime.addColorStop(0, '#c9bfe0');
-  grime.addColorStop(0.2, '#ffffff');
-  grime.addColorStop(0.75, '#fbf5ff');
-  grime.addColorStop(1, '#a994c4');
-  g.fillStyle = grime;
-  g.fillRect(0, 0, W, H);
-  return texture(c);
+export function shutterArt(shop: Shop, steel: CanvasImageSource, seed: number, repeat: [number, number], now = false) {
+  return later(W, H, (g) => {
+    const [art, a] = canvas(W, H, true);
+    const r = seeded(seed);
+    paintings[shop.id](a);
+    a.drawImage(ink(art), 0, 0);
+    a.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 260; i++) {
+      const low = Math.pow(r(), 0.6);
+      a.fillStyle = `rgba(0,0,0,${0.15 + r() * 0.6})`;
+      a.fillRect(r() * W, low * H, 4 + r() * r() * 80, 1 + r() * 2.5);
+    }
+    for (let i = 0; i < 16; i++) {
+      a.fillStyle = `rgba(0,0,0,${r() * 0.12})`;
+      a.beginPath();
+      a.ellipse(r() * W, H - r() * r() * H, 20 + r() * 90, 6 + r() * 22, 0, 0, 7);
+      a.fill();
+    }
+    const tw = W / repeat[0];
+    const th = H / repeat[1];
+    const tile = () => {
+      for (let y = H - th; y > -th; y -= th) for (let x = 0; x < W; x += tw) g.drawImage(steel, x, y, tw, th);
+    };
+    tile();
+    g.globalAlpha = 0.94;
+    g.drawImage(art, 0, 0);
+    g.globalAlpha = 0.5;
+    g.globalCompositeOperation = 'overlay';
+    tile();
+    g.globalAlpha = 1;
+    g.globalCompositeOperation = 'multiply';
+    const grime = g.createLinearGradient(0, 0, 0, H);
+    grime.addColorStop(0, '#c9bfe0');
+    grime.addColorStop(0.2, '#ffffff');
+    grime.addColorStop(0.75, '#fbf5ff');
+    grime.addColorStop(1, '#a994c4');
+    g.fillStyle = grime;
+    g.fillRect(0, 0, W, H);
+  }, now);
 }
 
-export function signArt(shop: Pick<Shop, 'name' | 'jp' | 'sign'>) {
-  const [c, g] = canvas(1024, 256);
-  const { back, ink, sub } = shop.sign;
-  g.fillStyle = back;
-  g.fillRect(0, 0, 1024, 256);
-  /* Tube lights behind the sheet make it brighter in two bands. */
-  const glow = g.createLinearGradient(0, 0, 0, 256);
-  glow.addColorStop(0, 'rgba(0,0,0,.35)');
-  glow.addColorStop(0.3, 'rgba(255,255,255,.16)');
-  glow.addColorStop(0.5, 'rgba(255,255,255,.02)');
-  glow.addColorStop(0.72, 'rgba(255,255,255,.14)');
-  glow.addColorStop(1, 'rgba(0,0,0,.4)');
-  g.fillStyle = glow;
-  g.fillRect(0, 0, 1024, 256);
-  g.strokeStyle = ink;
-  g.lineWidth = 5;
-  g.strokeRect(14, 14, 996, 228);
-  g.textBaseline = 'middle';
-  g.fillStyle = ink;
-  g.textAlign = 'left';
-  let size = 142;
-  do g.font = `${(size -= 4)}px ${SIGN}`;
-  while (g.measureText(shop.name).width > 600);
-  g.fillText(shop.name, 48, 116);
-  g.font = '32px "Yusei Magic"';
-  g.fillText(sub, 52, 208);
-  g.textAlign = 'right';
-  size = 76;
-  do g.font = `${(size -= 3)}px ${SIGN}`;
-  while (g.measureText(shop.jp).width > 300);
-  g.fillText(shop.jp, 976, 128);
-  return texture(c);
+export function signArt(shop: Pick<Shop, 'name' | 'jp' | 'sign'>, now = false) {
+  return later(1024, 256, (g) => {
+    const { back, ink, sub } = shop.sign;
+    g.fillStyle = back;
+    g.fillRect(0, 0, 1024, 256);
+    /* Tube lights behind the sheet make it brighter in two bands. */
+    const glow = g.createLinearGradient(0, 0, 0, 256);
+    glow.addColorStop(0, 'rgba(0,0,0,.35)');
+    glow.addColorStop(0.3, 'rgba(255,255,255,.16)');
+    glow.addColorStop(0.5, 'rgba(255,255,255,.02)');
+    glow.addColorStop(0.72, 'rgba(255,255,255,.14)');
+    glow.addColorStop(1, 'rgba(0,0,0,.4)');
+    g.fillStyle = glow;
+    g.fillRect(0, 0, 1024, 256);
+    g.strokeStyle = ink;
+    g.lineWidth = 5;
+    g.strokeRect(14, 14, 996, 228);
+    g.textBaseline = 'middle';
+    g.fillStyle = ink;
+    g.textAlign = 'left';
+    fit(g, shop.name, 138, 600);
+    g.fillText(shop.name, 48, 104);
+    fit(g, sub, 50, 900, BRUSH);
+    g.fillText(sub, 52, 203);
+    g.textAlign = 'right';
+    fit(g, shop.jp, 73, 300);
+    g.fillText(shop.jp, 976, 112);
+  }, now);
 }
 
 /** The big poster on the side wall, next to the About section. */
 export function muralArt() {
-  const [c, g] = canvas(1024, 640);
-  g.fillStyle = '#2450d6';
-  g.fillRect(0, 0, 1024, 640);
-  rays(g, 512, 700, 22, '#4470f0');
-  waves(g, 0, 470, 1024, 200, '#ff6a8a', '#fff1f4', 56);
-  letter(g, 'AfterByte', 512, 200, 150, '#ffffff', '#101f6b');
-  letter(g, 'アフターバイト', 512, 340, 84, '#ffd24a', '#101f6b');
-  g.font = `44px ${BRUSH}`;
-  g.fillStyle = '#ffffff';
-  g.fillText('Websites, apps and AI tools', 512, 428);
-  g.lineWidth = 14;
-  g.strokeStyle = '#ffffff';
-  g.strokeRect(18, 18, 988, 604);
-  return texture(c);
+  return later(1024, 640, (g) => {
+    g.fillStyle = '#2450d6';
+    g.fillRect(0, 0, 1024, 640);
+    rays(g, 512, 700, 22, '#4470f0');
+    waves(g, 0, 470, 1024, 200, '#ff6a8a', '#fff1f4', 56);
+    letter(g, 'AfterByte', 512, 200, 150, '#ffffff', '#101f6b');
+    letter(g, 'アフターバイト', 512, 340, 84, '#ffd24a', '#101f6b');
+    g.font = `44px ${BRUSH}`;
+    g.fillStyle = '#ffffff';
+    g.fillText('Websites, apps and AI tools', 512, 428);
+    g.lineWidth = 14;
+    g.strokeStyle = '#ffffff';
+    g.strokeRect(18, 18, 988, 604);
+  });
 }
 
 /** The little button on a shop's screen that says it opens the real thing. */
 export function openArt(label: string) {
-  const [c, g] = canvas(768, 128);
-  g.font = '58px "Dela Gothic One"';
-  const w = Math.min(744, g.measureText(label).width + 96);
-  g.beginPath();
-  g.roundRect(384 - w / 2, 10, w, 108, 54);
-  g.fillStyle = '#ffd24a';
-  g.fill();
-  g.lineWidth = 6;
-  g.strokeStyle = '#2a1650';
-  g.stroke();
-  g.fillStyle = '#2a1650';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.fillText(label, 384, 66);
-  return texture(c);
+  return later(768, 128, (g) => {
+    g.font = '58px "Dela Gothic One"';
+    const w = Math.min(744, g.measureText(label).width + 96);
+    g.beginPath();
+    g.roundRect(384 - w / 2, 10, w, 108, 54);
+    g.fillStyle = '#ffd24a';
+    g.fill();
+    g.lineWidth = 6;
+    g.strokeStyle = '#2a1650';
+    g.stroke();
+    g.fillStyle = '#2a1650';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(label, 384, 66);
+  });
 }
 
 export function boardArt(lines: string[], back: string, ink: string, w = 768, h = 384, size = 104) {
@@ -717,21 +732,21 @@ export function lanternArt(text: string, back: string, ink_: string) {
 
 /** Cloth over the doorway, cut into strips. */
 export function norenArt(mark: string, back: string) {
-  const [c, g] = canvas(1024, 192);
-  const p = g.createLinearGradient(0, 0, 0, 192);
-  p.addColorStop(0, back);
-  p.addColorStop(1, back);
-  g.fillStyle = p;
-  g.fillRect(0, 0, 1024, 192);
-  g.fillStyle = 'rgba(20,0,50,.16)';
-  for (let x = 0; x < 1024; x += 64) g.fillRect(x + 40, 0, 16, 192);
-  for (let i = 1; i < 5; i++) g.clearRect(i * 204.8 - 3, 46, 6, 146);
-  g.fillStyle = '#ffffff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = `118px ${SIGN}`;
-  for (let i = 0; i < 5; i++) if (i % 2 === 0) g.fillText(mark, 102 + i * 204.8, 108);
-  return texture(c);
+  return later(1024, 192, (g) => {
+    const p = g.createLinearGradient(0, 0, 0, 192);
+    p.addColorStop(0, back);
+    p.addColorStop(1, back);
+    g.fillStyle = p;
+    g.fillRect(0, 0, 1024, 192);
+    g.fillStyle = 'rgba(20,0,50,.16)';
+    for (let x = 0; x < 1024; x += 64) g.fillRect(x + 40, 0, 16, 192);
+    for (let i = 1; i < 5; i++) g.clearRect(i * 204.8 - 3, 46, 6, 146);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `118px ${SIGN}`;
+    for (let i = 0; i < 5; i++) if (i % 2 === 0) g.fillText(mark, 102 + i * 204.8, 108);
+  });
 }
 
 export function vendingArt(seed: number, body: string) {
@@ -783,16 +798,16 @@ export function vendingArt(seed: number, body: string) {
 
 /** 止まれ (stop), painted on the road. */
 export function stopArt() {
-  const [c, g] = canvas(1024, 384);
-  g.fillStyle = '#ffffff';
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = `320px ${SIGN}`;
-  g.fillText('止まれ', 512, 200);
-  const r = seeded(8);
-  g.globalCompositeOperation = 'destination-out';
-  for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.6})`; g.fillRect(r() * 1024, r() * 384, 2 + r() * 22, 1 + r() * 6); }
-  return texture(c);
+  return later(1024, 384, (g) => {
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `320px ${SIGN}`;
+    g.fillText('止まれ', 512, 200);
+    const r = seeded(8);
+    g.globalCompositeOperation = 'destination-out';
+    for (let i = 0; i < 500; i++) { g.fillStyle = `rgba(0,0,0,${r() * 0.6})`; g.fillRect(r() * 1024, r() * 384, 2 + r() * 22, 1 + r() * 6); }
+  });
 }
 
 /** A tuft of cherry blossom. */
@@ -935,81 +950,79 @@ export function tatamiArt() {
 }
 
 export function spineArt(name: string, kanji: string, color: string, vol: number) {
-  const [c, g] = canvas(160, 560);
-  g.fillStyle = color;
-  g.fillRect(0, 0, 160, 560);
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 452, 160, 108);
-  g.fillRect(0, 0, 160, 12);
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = `74px ${SIGN}`;
-  g.fillStyle = color;
-  g.fillText(String(vol), 80, 508);
-  g.fillStyle = '#ffffff';
-  g.font = `64px ${SIGN}`;
-  g.fillText(kanji, 80, 62);
-  g.save();
-  g.translate(80, 276);
-  g.rotate(Math.PI / 2);
-  let size = 92;
-  do g.font = `${(size -= 4)}px ${SIGN}`; while (g.measureText(name).width > 316);
-  g.lineWidth = 10;
-  g.lineJoin = 'round';
-  g.strokeStyle = 'rgba(30,10,60,.55)';
-  g.strokeText(name, 0, 4);
-  g.fillText(name, 0, 4);
-  g.restore();
-  return texture(c);
+  return later(160, 560, (g) => {
+    g.fillStyle = color;
+    g.fillRect(0, 0, 160, 560);
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 452, 160, 108);
+    g.fillRect(0, 0, 160, 12);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `74px ${SIGN}`;
+    g.fillStyle = color;
+    g.fillText(String(vol), 80, 508);
+    g.fillStyle = '#ffffff';
+    g.font = `64px ${SIGN}`;
+    g.fillText(kanji, 80, 62);
+    g.save();
+    g.translate(80, 276);
+    g.rotate(Math.PI / 2);
+    fit(g, name, 88, 316);
+    g.lineWidth = 10;
+    g.lineJoin = 'round';
+    g.strokeStyle = 'rgba(30,10,60,.55)';
+    g.strokeText(name, 0, 4);
+    g.fillText(name, 0, 4);
+    g.restore();
+  });
 }
 
 /** Front cover: speed lines, dots, the big character for the series, and the skill as the title. */
 export function coverArt(name: string, kanji: string, color: string, vol: number) {
-  const [c, g] = canvas(640, 896);
-  const r = seeded(vol * 17 + kanji.charCodeAt(0));
-  g.fillStyle = color;
-  g.fillRect(0, 0, 640, 896);
-  g.fillStyle = 'rgba(255,255,255,.9)';
-  for (let i = 0; i < 74; i++) {
-    const a = (i / 74) * Math.PI * 2 + r() * 0.05;
-    const from = 270 + r() * 150;
-    const w = 0.006 + r() * 0.02;
-    g.beginPath();
-    g.moveTo(320 + Math.cos(a) * from, 470 + Math.sin(a) * from);
-    g.lineTo(320 + Math.cos(a - w) * 900, 470 + Math.sin(a - w) * 900);
-    g.lineTo(320 + Math.cos(a + w) * 900, 470 + Math.sin(a + w) * 900);
-    g.fill();
-  }
-  dot(g, 320, 480, 262, '#ffffff');
-  dot(g, 320, 480, 240, '#ffd24a');
-  g.fillStyle = 'rgba(255,255,255,.55)';
-  for (let y = 0; y < 26; y++) for (let x = 0; x < 26; x++) {
-    const px = 90 + x * 19 + (y % 2) * 9;
-    const py = 250 + y * 19;
-    if (Math.hypot(px - 320, py - 480) < 232) { g.beginPath(); g.arc(px, py, Math.max(0, (py - 330) / 46), 0, 7); g.fill(); }
-  }
-  letter(g, kanji, 320, 500, 330, color, '#2a1248');
-  g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, 640, 190);
-  g.fillStyle = '#2a1248';
-  g.fillRect(0, 186, 640, 8);
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  let size = 130;
-  do g.font = `${(size -= 4)}px ${SIGN}`; while (g.measureText(name).width > 570);
-  g.fillStyle = color;
-  g.fillText(name, 320, 98);
-  g.fillStyle = '#2a1248';
-  g.fillRect(0, 790, 640, 106);
-  g.fillStyle = '#ffffff';
-  g.font = `46px ${SIGN}`;
-  g.fillText(`第${vol}巻`, 118, 846);
-  g.font = `42px ${BRUSH}`;
-  g.fillText('by Ashil', 520, 846);
-  g.lineWidth = 12;
-  g.strokeStyle = '#2a1248';
-  g.strokeRect(6, 6, 628, 884);
-  return texture(c);
+  return later(640, 896, (g) => {
+    const r = seeded(vol * 17 + kanji.charCodeAt(0));
+    g.fillStyle = color;
+    g.fillRect(0, 0, 640, 896);
+    g.fillStyle = 'rgba(255,255,255,.9)';
+    for (let i = 0; i < 74; i++) {
+      const a = (i / 74) * Math.PI * 2 + r() * 0.05;
+      const from = 270 + r() * 150;
+      const w = 0.006 + r() * 0.02;
+      g.beginPath();
+      g.moveTo(320 + Math.cos(a) * from, 470 + Math.sin(a) * from);
+      g.lineTo(320 + Math.cos(a - w) * 900, 470 + Math.sin(a - w) * 900);
+      g.lineTo(320 + Math.cos(a + w) * 900, 470 + Math.sin(a + w) * 900);
+      g.fill();
+    }
+    dot(g, 320, 480, 262, '#ffffff');
+    dot(g, 320, 480, 240, '#ffd24a');
+    g.fillStyle = 'rgba(255,255,255,.55)';
+    for (let y = 0; y < 26; y++) for (let x = 0; x < 26; x++) {
+      const px = 90 + x * 19 + (y % 2) * 9;
+      const py = 250 + y * 19;
+      if (Math.hypot(px - 320, py - 480) < 232) { g.beginPath(); g.arc(px, py, Math.max(0, (py - 330) / 46), 0, 7); g.fill(); }
+    }
+    letter(g, kanji, 320, 500, 330, color, '#2a1248');
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, 640, 190);
+    g.fillStyle = '#2a1248';
+    g.fillRect(0, 186, 640, 8);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fit(g, name, 126, 570);
+    g.fillStyle = color;
+    g.fillText(name, 320, 98);
+    g.fillStyle = '#2a1248';
+    g.fillRect(0, 790, 640, 106);
+    g.fillStyle = '#ffffff';
+    g.font = `46px ${SIGN}`;
+    g.fillText(`第${vol}巻`, 118, 846);
+    g.font = `42px ${BRUSH}`;
+    g.fillText('by Ashil', 520, 846);
+    g.lineWidth = 12;
+    g.strokeStyle = '#2a1248';
+    g.strokeRect(6, 6, 628, 884);
+  });
 }
 
 /** A travel poster: sea, sunrise and a gate on the hill. */

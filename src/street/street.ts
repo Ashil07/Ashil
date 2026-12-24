@@ -7,9 +7,8 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { InkPass, softenLight } from './anime';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { papers, RENT_X, shops, stops, VAN_X, winId, wins, type Shop } from './content';
-import { bladeArt, blossomArt, boardArt, canvas, glowArt, lanternArt, muralArt, norenArt, openArt, petalArt, seeded, shutterArt, signArt, stopArt, texture, vendingArt, windowArt } from './art';
+import { bladeArt, blossomArt, boardArt, canvas, glowArt, lanternArt, muralArt, nextPainting, norenArt, openArt, petalArt, seeded, shutterArt, signArt, stopArt, texture, vendingArt, windowArt } from './art';
 import { makeSky } from './sky';
 import { Cat, type Spot } from './cat';
 import { WetRoad } from './road';
@@ -18,7 +17,8 @@ import { SCREEN } from './laptop';
 import { makeVan } from './van';
 import { makeBoat } from './boat';
 import { makeChute } from './chute';
-import { GATES, ground, LAST_GATE, makeCoast, PATH_X, RACK, vanOnRoad } from './coast';
+import { type Coast, GATES, ground, LAST_GATE, makeCoast, PATH_X, RACK, vanOnRoad } from './coast';
+import { merge } from './merge';
 
 const OPEN_H = 2.5;
 const FLOOR = 0.16;
@@ -31,19 +31,23 @@ export type StreetEvents = { onShop: (id: string) => void; onCat: () => void; on
 type View = { p: [number, number, number]; l: [number, number, number] };
 
 /** One object for each kind of material and shape, so the same shader isn't worked out hundreds of times. */
-function oneOfEach(scene: THREE.Scene) {
+function oneOfEach(from: THREE.Object3D, many: number, seen?: (o: THREE.Object3D) => boolean) {
   const kinds = new Map<string, THREE.Object3D>();
-  scene.traverse((o) => {
+  const look = (o: THREE.Object3D) => {
     const m = o as THREE.Mesh;
-    if (!m.material) return;
+    if (!m.material || (seen && !seen(o))) return;
     const instanced = o instanceof THREE.InstancedMesh ? (o.instanceColor ? 2 : 1) : 0;
     const key = [[m.material].flat().map((x) => x.uuid), Object.keys(m.geometry?.attributes ?? {}), o.type, instanced, o.receiveShadow].join();
     if (!kinds.has(key)) kinds.set(key, o);
+  };
+  if (seen) from.traverseVisible(look); else from.traverse(look);
+  const all = [...kinds.values()];
+  return Array.from({ length: Math.ceil(all.length / many) }, (_, i) => {
+    const picks = new THREE.Scene();
+    picks.traverse = (visit) => all.slice(i * many, (i + 1) * many).forEach(visit);
+    picks.traverseVisible = () => {};
+    return picks;
   });
-  const picks = new THREE.Scene();
-  picks.traverse = (visit) => kinds.forEach((o) => visit(o));
-  picks.traverseVisible = () => {};
-  return picks;
 }
 
 export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, onLoad: (part: number) => void) {
@@ -69,7 +73,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   const breathe = () => { onLoad(0.5 + (0.3 * ++built) / 16); return new Promise<void>((done) => setTimeout(done)); };
   const images = new THREE.TextureLoader(manager);
   const load = (name: string, color = false, metres = 1) =>
-    images.loadAsync(`/tex/${name}.webp`).then((t) => {
+    images.loadAsync(`/tex/${name}.webp`).then(async (t) => {
+      await (t.image as HTMLImageElement).decode();
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.anisotropy = small ? 4 : 8;
       t.repeat.setScalar(1 / metres);
@@ -80,25 +85,49 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     const [map, normalMap, arm] = await Promise.all([load(`${name}_Diffuse`, true, metres), load(`${name}_nor_gl`, false, metres), load(`${name}_arm`, false, metres)]);
     return new THREE.MeshStandardMaterial({ map, normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: arm, aoMap: arm, color, roughness: rough });
   };
-  const gltf = new GLTFLoader(manager);
-  const prop = (n: string) => gltf.loadAsync(`/props/${n}/${n}.gltf`).then((g) => {
-    g.scene.traverse((o) => { if (o instanceof THREE.Mesh) o.castShadow = o.receiveShadow = true; });
-    return g.scene;
-  });
-  const shot = (s: Shop) => (s.image ? images.loadAsync(s.image).then((t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; }) : null);
+  /* What nobody sees at the start: it downloads while the page is already open. */
+  const gltf = new GLTFLoader();
+  const pictures = new THREE.TextureLoader();
+  /** Hands out empty places at once and fills them when the model arrives. */
+  const prop = (n: string) => {
+    const slots: { place: THREE.Group; color?: string }[] = [];
+    return {
+      clone(color?: string) { const place = new THREE.Group(); slots.push({ place, color }); return place; },
+      async load() {
+        const { scene: model } = await gltf.loadAsync(`/props/${n}/${n}.gltf`);
+        const painted = new Map<string, THREE.Material>();
+        return () => {
+          for (const { place, color } of slots) {
+            const one = model.clone();
+            one.traverse((o) => {
+              if (!(o instanceof THREE.Mesh)) return;
+              o.castShadow = o.receiveShadow = true;
+              if (!color) return;
+              if (!painted.has(color)) painted.set(color, Object.assign((o.material as THREE.MeshStandardMaterial).clone(), { color: new THREE.Color(color) }));
+              o.material = painted.get(color)!;
+            });
+            place.add(one);
+          }
+          return model;
+        };
+      },
+    };
+  };
+  const [basket, crate, carton] = ['wicker_basket_01', 'plastic_crate_01', 'cardboard_box_01'].map(prop);
 
   const files = Promise.all([
     pbr('painted_plaster_wall', 2.6), pbr('plastered_wall_04', 2.4), pbr('terrazzo_tiles', 1.2, '#e6cfd6', 0.55), pbr('wood_table_worn', 1.1),
     pbr('concrete_pavement', 1.9, '#c3bed6', 0.7),
     load('painted_metal_shutter_Diffuse', true), load('painted_metal_shutter_nor_gl'), load('painted_metal_shutter_arm'),
     load('asphalt_02_Diffuse', true), load('asphalt_02_nor_gl'),
-    prop('wicker_basket_01'), prop('plastic_crate_01'), prop('cardboard_box_01'),
-    Promise.all(shops.map(shot)),
     document.fonts.load('40px "Dela Gothic One"', 'A祭'), document.fonts.load('40px "Yusei Magic"', 'A祭'), document.fonts.load('800 40px Archivo'), document.fonts.load('500 40px Archivo'),
   ]);
   /* The sky bakes its own light, which can happen while the pictures are still on their way. */
   const sky = makeSky(renderer);
-  const [plaster, inner, terrazzo, wood, pave, steelMap, steelNor, steelArm, roadMap, roadNor, basket, crate, carton, shots] = await files;
+  sky.glow('dusk');
+  const [plaster, inner, terrazzo, wood, pave, steelMap, steelNor, steelArm, roadMap, roadNor] = await files;
+  const arriving = Promise.all([basket, crate, carton].map((p) => p.load().catch((e) => { console.warn(e); return null; })));
+  const shots = shops.map((s) => (s.image ? Object.assign(pictures.load(s.image), { colorSpace: THREE.SRGBColorSpace, anisotropy: 8 }) : null));
   await breathe();
   /* ---------- helpers ---------- */
   const tint = (m: THREE.MeshStandardMaterial, color: string, extra: THREE.MeshStandardMaterialParameters = {}) => { const c = m.clone(); c.color.set(color); c.setValues(extra); return c; };
@@ -121,8 +150,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
       const uv = g.attributes.uv as THREE.BufferAttribute;
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + x * 0.37, uv.getY(i) + y * 0.5);
     }
-    const plain = g.index ? g.toNonIndexed() : g;
-    batches.set(m, [...(batches.get(m) ?? []), plain]);
+    const list = batches.get(m);
+    if (list) list.push(g); else batches.set(m, [g]);
   };
   const block = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => put(boxGeo(w, h, d), m, x, y, z);
   const tube = (points: number[][], r: number, m: THREE.Material, seg = 24) =>
@@ -420,7 +449,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   const bays: Bay[] = [];
   /** The screens that open a real website. */
   const sites: THREE.Mesh[] = [];
-  const signPower = 0.9;
+  /* On a phone the signs are small, so they glow less and the writing stays clear. */
+  const signPower = small ? 0.72 : 0.9;
   const clip = new THREE.Plane(new THREE.Vector3(0, -1, 0), TOP + 0.03);
   const bulb = emissive(null, 2.6, 2.2, '#ffd9a0');
   const railMat = flat('#6d7278', 0.45, 0.8);
@@ -433,7 +463,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     nor.repeat.set(...repeat);
     arm.repeat.set(...repeat);
     const paint = new THREE.MeshStandardMaterial({
-      map: shutterArt(shop, steelMap.image as CanvasImageSource, 31 + i * 7, repeat), normalMap: nor, roughnessMap: arm, roughness: 0.6, metalness: 0.1,
+      map: shutterArt(shop, steelMap.image as CanvasImageSource, 31 + i * 7, repeat, i === 0), normalMap: nor, roughnessMap: arm, roughness: 0.6, metalness: 0.1,
       clippingPlanes: [clip], clipShadows: true, side: THREE.DoubleSide,
     });
     paint.normalScale.set(0.9, 0.9);
@@ -445,7 +475,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     for (const s of [-1, 1]) block(0.07, OPEN_H, 0.16, railMat, x + s * (w / 2 - 0.02), FLOOR + OPEN_H / 2, -0.06);
     block(w, 0.03, 0.6, tint(plaster, '#9a92b0'), x, FLOOR + 0.005, 0.02);
 
-    const sign = signArt(shop);
+    const sign = signArt(shop, i === 0);
     const face = emissive(sign, signPower, 0.5);
     const board = add(new THREE.Group(), x, TOP + 0.52, 0.3);
     board.rotation.x = 0.1;
@@ -647,9 +677,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   mesh(new THREE.PlaneGeometry(3.3, 2.06), new THREE.MeshStandardMaterial({ map: muralArt(), roughness: 0.8 }), VAN_X - 0.2, 1.5, -0.05).castShadow = false;
 
   /* ---------- things on the pavement ---------- */
-  const place = (o: THREE.Object3D, x: number, y: number, z: number, r = 0, s = 1) => { const c = o.clone(); c.rotation.y = r; c.scale.setScalar(s); return add(c, x, y, z); };
-  const yellow = crate.clone();
-  yellow.traverse((o) => { if (o instanceof THREE.Mesh) { o.material = (o.material as THREE.MeshStandardMaterial).clone(); o.material.color.set('#ffd98a'); } });
+  const place = (o: { clone(): THREE.Object3D }, x: number, y: number, z: number, r = 0, s = 1) => { const c = o.clone(); c.rotation.y = r; c.scale.setScalar(s); return add(c, x, y, z); };
+  const yellow = { clone: () => crate.clone('#ffd98a') };
   place(yellow, 10.1, FLOOR, 0.45, 0.2);
   place(yellow, 10.12, FLOOR + 0.27, 0.45, -0.1);
   place(carton, 21.2, FLOOR, 0.5, -0.3);
@@ -662,7 +691,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
 
   const flush = (parent: THREE.Object3D) => {
     batches.forEach((list, m) => {
-      const o = new THREE.Mesh(mergeGeometries(list.map((g) => { for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); return g; })), m);
+      const o = new THREE.Mesh(merge(list), m);
       o.castShadow = o.receiveShadow = true;
       parent.add(o);
     });
@@ -674,15 +703,12 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   town.add(...scene.children.filter((o) => o !== den.group));
   scene.add(town);
   await breathe();
-  const coast = makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, plaster, asphalt: roadMap, small });
-  flush(coast.group);
-  scene.add(coast.group);
   const van = makeVan({ flat, glow });
   scene.add(van.group);
-  const boat = makeBoat(flat, wood);
-  const chute = makeChute(flat);
-  scene.add(chute.group);
-  coast.group.add(boat.group);
+  /* The coast, the boat and the parachute are built once the page is open. */
+  let coast: Coast | null = null;
+  let boat!: ReturnType<typeof makeBoat>;
+  let chute!: ReturnType<typeof makeChute>;
 
   await breathe();
   /* ---------- road, sky, light, rain ---------- */
@@ -868,6 +894,11 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   let away = false;
   let dayGoal = 0;
   let quality = Math.min(devicePixelRatio, small ? 1.5 : 1.3);
+  const lowest = small ? 1 : 0.7;
+  /* Phones draw lighter while things move, and sharp as soon as you stop to read. */
+  let clear = Math.min(devicePixelRatio, 2.5);
+  let sharp = false;
+  const density = () => (sharp ? Math.max(clear, quality) : quality);
 
   function resize() {
     const w = innerWidth;
@@ -877,6 +908,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     camera.fov = narrow ? Math.min(72, THREE.MathUtils.radToDeg(2 * Math.atan(2.05 / (6.6 * camera.aspect)))) : Math.max(38, Math.min(50, 66 / camera.aspect));
     camera.updateProjectionMatrix();
     plan();
+    const quality = density();
     renderer.setPixelRatio(quality);
     renderer.setSize(w, h, false);
     composer.setPixelRatio(quality);
@@ -895,7 +927,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   function light() {
     const n = 1 - day;
     sky.set(day, dawn);
-    scene.environment = day > 0.5 ? sky.dayLight : away ? sky.dawnLight : sky.duskLight;
+    scene.environment = sky.glow(day > 0.5 ? 'day' : away ? 'dawn' : 'dusk');
     scene.environmentIntensity = mix3(away ? 0.35 : 0.5, 0.75, 0.75);
     mixColor('#54408f', '#ffb9a0', '#bfe4ff', (scene.fog as THREE.FogExp2).color);
     (scene.fog as THREE.FogExp2).density = mix3(0.015, 0.0085, 0.008);
@@ -909,13 +941,12 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     follow.distance = away ? 14 : 9;
     lit.forEach((e) => (e.m.emissiveIntensity = e.night + (e.day - e.night) * day));
     nightOnly.forEach((e) => (e.m.opacity = e.o * n * (1 - dawn * 0.5)));
-    bloom.strength = mix3(0.38, 0.16, 0.07);
+    bloom.strength = mix3(small ? 0.26 : 0.38, 0.16, 0.07);
     film.uniforms.v.value = 1 - day * 0.7;
     rainMat.uniforms.a.value = n * 0.8;
     rain.visible = n > 0.02 && !away;
     petalMat.uniforms.light.value = mix3(0.75, 1, 1.1);
-    coast.sea.day.value = day;
-    coast.sea.dawn.value = dawn;
+    if (coast) { coast.sea.day.value = day; coast.sea.dawn.value = dawn; }
     renderer.toneMappingExposure = 1.08;
   }
 
@@ -930,7 +961,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
       return hit ? `book:${hit.object.userData.skill}` : null;
     }
     if (at > VAN - 0.5) {
-      if (away) { const w = at > stops.length - 2.5 && ray.intersectObjects(coast.wishes, false)[0]; return w && w.object.userData.mine ? 'wish' : null; }
+      if (away) { const w = coast && at > stops.length - 2.5 && ray.intersectObjects(coast.wishes, false)[0]; return w && w.object.userData.mine ? 'wish' : null; }
       return ray.intersectObject(van.group, true).length ? 'van' : null;
     }
     const shown = ray.intersectObjects(sites, false).find((h) => bays.some((b) => b.goal && b.open > 0.6 && b.shop.id === h.object.userData.site));
@@ -973,6 +1004,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   let frame = 0;
   let previous = performance.now();
   let slow = 0;
+  let rested = 0;
   let fast = 0;
   let running = true;
   let bookShadow = false;
@@ -1000,13 +1032,23 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     if (!running) return;
     requestAnimationFrame(tick);
     const raw = (now - previous) / 1000;
+    /* Sharp pictures cost more, so while you read there are half as many of them. */
+    if (sharp && raw < 0.027) return;
     previous = now;
     step(Math.min(raw, 0.05), now / 1000);
     /* Slow computer: draw fewer pixels rather than drop frames. */
-    if (raw < 0.25 && frame > 40) {
+    if (small) {
+      const reading = boot === 1 && at > 0.6 && !sail && Math.abs(scroll - at) < 0.004 && bays.every((b) => b.goal === b.open);
+      rested = reading ? rested + raw : 0;
+      if (sharp !== (rested > 0.25 && clear > quality * 1.1)) { sharp = !sharp; slow = 0; resize(); }
+    }
+    if (sharp) {
+      slow = raw > 0.055 && raw < 0.25 ? slow + 1 : Math.max(0, slow - 0.5);
+      if (slow > 20) { clear *= 0.82; slow = 0; resize(); }
+    } else if (raw < 0.25 && frame > 40 && limit === Infinity) {
       slow = raw > 0.026 ? slow + 1 : Math.max(0, slow - 0.5);
       fast = raw < 0.018 ? fast + 1 : 0;
-      if (slow > 40 && quality > 0.7) { quality = Math.max(0.7, quality * 0.82); slow = 0; resize(); }
+      if (slow > 40 && quality > lowest) { quality = Math.max(lowest, quality * 0.82); slow = 0; resize(); }
     }
   };
   /** Lays the real, selectable text exactly over the laptop's screen by handing the browser the same projection. */
@@ -1026,9 +1068,12 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     const css = Array.from(m, (v, i) => { const n = v / m[15]; return (i % 4 === 3 && i !== 15 && Math.abs(n) < 2e-7) ? 0 : i === 10 ? 1 : i % 4 === 2 || (i >= 8 && i < 12) ? 0 : n; });
     events.onScreen(`matrix3d(${css.map((v) => v.toFixed(9)).join(',')})`, o, boot > 0.93 && at < 0.1 && camera.aspect > 1.45);
   }
-  function step(dt: number, time: number) {
+  /** How far the visitor can get while the rest is still being built: the room, then the street, then everywhere. */
+  let limit = SKILLS;
+  function step(dt: number, time: number, draw = true) {
     frame++;
-    at = still ? scroll : THREE.MathUtils.damp(at, scroll, 5, dt);
+    const goal = Math.min(scroll, limit);
+    at = still ? goal : THREE.MathUtils.damp(at, goal, 5, dt);
     const i = Math.min(stops.length - 2, Math.max(0, Math.floor(at)));
     const k = THREE.MathUtils.smoothstep(at - i, 0.12, 0.88);
     vP.fromArray(path[i].p).lerp(vQ.fromArray(path[i + 1].p), k);
@@ -1048,7 +1093,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
       town.visible = !away;
       relight = true;
     }
-    coast.group.visible = away;
+    if (coast) coast.group.visible = away;
     const parked = THREE.MathUtils.smoothstep(at, VAN + 1.93, VAN + 1.99);
     van.group.visible = at > SKILLS + 0.6;
     if (away) {
@@ -1087,6 +1132,19 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     }
     for (const b of bays) if (b.goal && b.open > 0) {
       const near = Math.max(0, 1 - Math.abs(at - stops.indexOf(b.shop.id))) * THREE.MathUtils.smoothstep(b.open, 0.1, 1);
+      const screen = narrow && sites.find((m) => m.userData.site === b.shop.id);
+      if (screen) {
+        /* On a phone, walk right up to the screen so it fills the width above the card and can be read. */
+        const tall = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+        const far = (screen.geometry as THREE.PlaneGeometry).parameters.width / (0.9 * 2 * tall * camera.aspect);
+        screen.getWorldPosition(vQ);
+        vQ.y -= 0.34 * far * tall;
+        vL.lerp(vQ, near);
+        vQ.z += far;
+        vQ.y += 0.4;
+        vP.lerp(vQ, near);
+        continue;
+      }
       vP.z -= near * (narrow ? 0.7 : 2.1);
       vP.y -= near * 0.1;
       vL.y -= near * (narrow ? 0.05 : 0.45);
@@ -1269,7 +1327,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     else sun.position.set(fx + 7, 13, 13);
     if (away) follow.position.set(van.group.position.x + 4.5, van.group.position.y + 0.8, van.group.position.z);
     else if (indoor === 0) follow.position.set(look.x + 0.6, 3.1, 2.6);
-    if (away) {
+    if (away && coast) {
       sky.mesh.position.copy(camera.position);
       sky.mesh.scale.setScalar(7);
       sky.sun.set(0, THREE.MathUtils.lerp(-0.1, 0.125, dawn), -1);
@@ -1291,12 +1349,31 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     rainMat.uniforms.t.value = time % 1000;
     rainMat.uniforms.cx.value = camera.position.x;
     film.uniforms.t.value = still ? 0 : time % 10;
-    renderer.shadowMap.needsUpdate = shadows || frame < 5;
-    if (at > SKILLS + 0.2 && !away && frame % 2 || frame < 4 || (indoor > 0 && frame % 8 === 0)) road.reflect(renderer, scene, camera, [rain, petals, den.group, coast.group]);
+    if (!draw) return;
+    renderer.shadowMap.needsUpdate = shadows || frame < 3;
+    if (limit > SKILLS && (at > SKILLS + 0.2 && !away && frame % (small ? 3 : 2) === 0 || (indoor > 0 && frame % 8 === 0))) road.reflect(renderer, scene, camera, coast ? [rain, petals, den.group, coast.group] : [rain, petals, den.group]);
     composer.render(dt);
   }
   light();
-  /* Get every shader ready at the same time, in the background. Left to itself the browser does them one by one and freezes. */
+  /** Gets shaders ready in the background. Left to itself the browser does them one by one and freezes. */
+  const prepare = (what: THREE.Object3D) => {
+    renderer.setRenderTarget(target);
+    const p = renderer.compileAsync(what, camera, scene);
+    renderer.setRenderTarget(null);
+    return p;
+  };
+  /** Draws one view where nobody sees it, so it doesn't stutter the first time it is on screen. */
+  const rehearse = (p: number[], l: number[], shown: THREE.Object3D, hidden: THREE.Object3D) => {
+    const was = [shown.visible, hidden.visible];
+    [shown.visible, hidden.visible] = [true, false];
+    const eye = new THREE.PerspectiveCamera(60, camera.aspect, 0.1, 900);
+    eye.position.set(p[0], p[1], p[2]);
+    eye.lookAt(l[0], l[1], l[2]);
+    renderer.setRenderTarget(target);
+    renderer.render(scene, eye);
+    renderer.setRenderTarget(null);
+    [shown.visible, hidden.visible] = was;
+  };
   await breathe();
   scene.updateMatrixWorld(true);
   {
@@ -1307,22 +1384,72 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     output.material.defines = { SRGB_TRANSFER: '', NEUTRAL_TONE_MAPPING: '' };
     const b = bloom as unknown as { separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material; materialHighPassFilter: THREE.Material; blendMaterial: THREE.Material };
     for (const m of [lines.material, ...b.separableBlurMaterials, b.compositeMaterial, b.materialHighPassFilter, b.blendMaterial, output.material]) passes.add(new THREE.Mesh(quad, m));
-    renderer.setRenderTarget(target);
-    const ready = [renderer.compileAsync(oneOfEach(scene), camera, scene), renderer.compileAsync(passes, camera)];
-    renderer.setRenderTarget(null);
     const last = new THREE.Scene();
     last.add(new THREE.Mesh(quad, film.material));
+    /* Only what the opening shows. The rest follows in `finish`. */
+    step(0.016, 0, false);
+    const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    const ready = [...oneOfEach(scene, 999, (o) => !o.frustumCulled || view.intersectsObject(o)), passes].map(prepare);
     ready.push(renderer.compileAsync(last, camera));
     let left = ready.length;
     ready.forEach((p) => p.then(() => onLoad(1 - 0.1 * --left)));
     await Promise.all(ready);
   }
-  /* Draw the coast once behind the shutter, so the van doesn't stutter the first time it leaves town. */
-  scroll = at = VAN + 1;
   step(0.016, 0);
-  await breathe();
-  scroll = at = 0;
-  step(0.016, 0);
+
+  /* ---------- the rest, once the page is open ---------- */
+  let gone = false;
+  let hurry = scrollY > innerHeight * 0.3 || still;
+  let calm = 0;
+  let since = 0;
+  /** Waits for a quiet moment: after the opening, or as soon as the visitor scrolls on. Then a few milliseconds of work per frame. */
+  const rest = () => new Promise<void>((done) => {
+    const go = () => { since = performance.now(); done(); };
+    if (!gone && since && performance.now() - since < 7) return done();
+    const wait = () => {
+      if (gone) return;
+      if (boot === 1 && !calm) calm = performance.now() + 1500;
+      if (hurry || scroll > 0.04 || (calm && performance.now() > calm)) setTimeout(go); else requestAnimationFrame(wait);
+    };
+    if (hurry) wait(); else requestAnimationFrame(wait);
+  });
+  const finish = async () => {
+    for (let paint = nextPainting(); paint; paint = nextPainting()) { await rest(); renderer.initTexture(paint()); }
+    let busy: Promise<unknown>[] = [];
+    for (const some of oneOfEach(town, 3)) { await rest(); busy.push(prepare(some)); }
+    await Promise.all(busy);
+    await rest();
+    rehearse([6, 1.8, 9], [8, 1.6, 0], town, den.group);
+    limit = VAN;
+    for (const when of ['day', 'dawn'] as const) { await rest(); sky.glow(when); }
+    for (const fill of await arriving) if (fill) { await rest(); await prepare(fill()); }
+
+    const slices = makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, plaster, asphalt: roadMap, small });
+    let part = slices.next();
+    while (!part.done) { await rest(); part = slices.next(); }
+    const shore = part.value;
+    shore.group.visible = false;
+    await rest();
+    flush(shore.group);
+    boat = makeBoat(flat, wood);
+    chute = makeChute(flat);
+    shore.group.add(boat.group);
+    await rest();
+    scene.add(shore.group, chute.group);
+    shore.group.updateMatrixWorld(true);
+    busy = [];
+    for (const some of [...oneOfEach(shore.group, 3), ...oneOfEach(chute.group, 3)]) { await rest(); busy.push(prepare(some)); }
+    await Promise.all(busy);
+    coast = shore;
+    relight = true;
+    await rest();
+    const v = path[VAN + 2];
+    rehearse(v.p, v.l, shore.group, town);
+    limit = Infinity;
+  };
+  const finished = finish().catch((e) => { console.error(e); limit = coast ? Infinity : VAN; });
+  /* Someone who arrives further down needs all of it at once. */
+  if (hurry) await finished;
   previous = performance.now();
   requestAnimationFrame(tick);
   const visible = () => { const on = !document.hidden; if (on && !running) { running = true; previous = performance.now(); requestAnimationFrame(tick); } else if (!on) running = false; };
@@ -1331,19 +1458,21 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   return {
     /** Starts the opening, or skips it for someone who arrives further down the page. */
     begin(skip: boolean) { begun = true; if (skip) boot = 1; },
+    finished,
     setScroll(v: number) { if (!sail) scroll = v; },
     /** The motorboat fetches the cat; `done` runs while the screen is covered, just before the page starts over. */
-    sail(done: () => void) { if (!sail) sail = { t: 0, close: SAIL.close, done, splash: 0 }; },
+    sail(done: () => void) { if (!coast) done(); else if (!sail) sail = { t: 0, close: SAIL.close, done, splash: 0 }; },
     /** The empty plaque takes the visitor's name once their message is on its way. */
-    hang: coast.hang,
+    hang: (...said: Parameters<Coast['hang']>) => coast?.hang(...said),
     skipSail,
     setOpen(id: string | null) { bays.forEach((b) => (b.goal = b.shop.id === id ? 1 : 0)); },
     setBook(id: string | null) { den.choose(id); },
     setDay(v: boolean) { dayGoal = v ? 1 : 0; },
     jump() { cat.jump(); },
     /** For checking the page: draw one exact moment. */
-    debug: { step, renderer, get quality() { return quality; }, snap(v: number) { scroll = at = v; boot = 1; begun = true; }, set boot(v: number) { boot = v; begun = false; } },
+    debug: { step, renderer, get quality() { return density(); }, get limit() { return limit; }, snap(v: number) { scroll = at = v; boot = 1; begun = true; }, set boot(v: number) { boot = v; begun = false; } },
     dispose() {
+      gone = true;
       running = false;
       removeEventListener('resize', resize);
       removeEventListener('pointermove', move);

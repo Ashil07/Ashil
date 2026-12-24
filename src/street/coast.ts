@@ -51,7 +51,8 @@ type Kit = {
   small: boolean;
 };
 
-export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, plaster, asphalt, small }: Kit) {
+/** Built in slices: each `yield` lets the page draw a frame in between. */
+export function* makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, plaster, asphalt, small }: Kit) {
   const group = new THREE.Group();
   const rand = seeded(23);
   const own = (g: THREE.BufferGeometry, m: THREE.Material, cast = false) => { const o = new THREE.Mesh(g, m); o.castShadow = cast; o.receiveShadow = true; group.add(o); return o; };
@@ -82,6 +83,7 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
     own(g, new THREE.MeshStandardMaterial({ vertexColors: true, map: plaster.map, roughness: 0.95 }), true);
   }
 
+  yield;
   /* road: asphalt, edge lines, a broken middle line, a white rail on the sea side */
   const ribbon = (from: number, to: number, left: (x: number) => number, right: (x: number) => number, lift: number, step = 0.8) => {
     const n = Math.max(1, Math.round((to - from) / step));
@@ -113,6 +115,7 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
   for (const y of [0.62, 0.42]) tube(Array.from({ length: 60 }, (_, i) => { const x = lerp(-100, -9, i / 59); return [x, roadY(x) + y, roadZ(x) - 3.05]; }), 0.055, rail, 220);
   for (let x = -100; x < -9; x += 2.2) block(0.08, 0.8, 0.08, steel, x, roadY(x) + 0.34, roadZ(x) - 3.12);
 
+  yield;
   /* telegraph poles against the sky, and a sign that says where this goes */
   const cement = tint(plaster, '#8f88a8');
   const rubber = flat('#1d1a30', 0.8);
@@ -137,12 +140,14 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
     s.rotation.y = -Math.PI / 2;
   }
 
+  yield;
   /* cherry trees and pines on the hill side */
   for (const [x, z, h, s] of [[-72, 7.6, 4.2, 1.9], [-55, 8.2, 4.6, 2.1], [-41, 7.4, 4.3, 1.9], [-29, 7.8, 4.8, 2.2], [-19, 7.6, 4.2, 1.9], [-3.6, -6.2, 4.4, 2.1], [11.2, -9.2, 4.6, 2.2], [-2.4, -17, 4.2, 1.9], [11.4, -21.5, 4.5, 2.1], [-3, -29.5, 4, 1.8]]) {
     const zz = z > 0 ? roadZ(x) + z : z;
     tree(x, zz, h, s, ground(x, zz) - 0.1);
   }
 
+  yield;
   /* gates */
   const red = flat('#ea4530', 0.5);
   const ink = flat('#2c2440', 0.6);
@@ -179,7 +184,8 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     const fit = (t: string, size: number, font: string, y: number, color: string) => {
-      do { g.font = `${size}px ${font}`; size -= 4; } while (g.measureText(t).width > 880);
+      g.font = `${size}px ${font}`;
+      g.font = `${Math.min(size, Math.floor((size * 880) / g.measureText(t).width))}px ${font}`;
       g.fillStyle = color;
       g.fillText(t, 512, y);
     };
@@ -205,6 +211,7 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
     for (const t of [0.2, 0.4, 0.6, 0.8]) for (let k = 0; k < 4; k++) put(new THREE.PlaneGeometry(0.17, 0.2).rotateZ(k % 2 ? 0.35 : -0.35), paper, PATH_X - 2.6 + 5.2 * t + (k % 2 ? 0.06 : -0.03), sag(t) - 0.2 - k * 0.15, LAST_GATE + 0.12 + k * 0.005, false);
   }
 
+  yield;
   /* stone path and stone lamps */
   const stone = tint(plaster, '#cfc8dc');
   for (let z = -1.5; z > LAST_GATE - 1; z -= 0.72) block(2.1 + rand() * 0.12, 0.12, 0.62, stone, PATH_X + (rand() - 0.5) * 0.06, ground(PATH_X, z) + 0.02, z);
@@ -220,6 +227,7 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
   };
   GATES.forEach((z) => { for (const s of [-1, 1]) toro(PATH_X + s * 2.15, z - 2.7); });
 
+  yield;
   /* a small shrine among the trees */
   {
     const [x, z] = [10.2, GATES[2] - 1];
@@ -237,6 +245,7 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
     put(new THREE.CylinderGeometry(0.1, 0.1, 3, 10).rotateX(Math.PI / 2), ink, x, y + 3.12, z, false);
   }
 
+  yield;
   /* the rack of wooden wishes: papers hang here, and one is left for the visitor */
   const wishes: THREE.Mesh[] = [];
   let hang = (_name: string) => {};
@@ -307,6 +316,7 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
     });
   }
 
+  yield;
   /* grass and flowers where the camera passes */
   {
     const blade = new THREE.BufferGeometry();
@@ -343,6 +353,7 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
     scatter(new THREE.IcosahedronGeometry(0.045, 0).translate(0, 0.2, 0), ['#ff8fb0', '#ffd24a', '#ffffff', '#b99cff'], small ? 260 : 620, 0);
   }
 
+  yield;
   /* islands on the horizon */
   const isle = new THREE.MeshBasicMaterial({ color: '#9b74b6', fog: false });
   for (const [x, z, w, h] of [[-560, -300, 120, 46], [-330, -430, 80, 26], [-170, -470, 60, 20], [-95, -520, 34, 12], [150, -520, 90, 30], [300, -440, 120, 52]]) {
@@ -385,3 +396,4 @@ export function makeCoast({ put, block, tube, tree, lantern, flat, tint, wood, p
   group.add(water);
   return { group, water, sea: sea.uniforms, wishes, hang };
 }
+export type Coast = ReturnType<typeof makeCoast> extends Generator<unknown, infer R> ? R : never;
