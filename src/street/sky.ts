@@ -43,10 +43,15 @@ export function makeSky(renderer: THREE.WebGLRenderer) {
   const only = new THREE.Scene();
   const copy = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), material);
   only.add(copy);
-  const bake = (day: number, dawn = 0) => { uniforms.day.value = day; uniforms.dawn.value = dawn; return pmrem.fromScene(only, 0.02, 0.1, 60).texture; };
-  const dayLight = bake(1);
-  const dawnLight = bake(0, 0.75);
-  const duskLight = bake(0);
-  pmrem.dispose();
-  return { mesh, dayLight, duskLight, dawnLight, sun: uniforms.sun.value, set(day: number, dawn: number) { uniforms.day.value = day; uniforms.dawn.value = dawn; } };
+  const done: Partial<Record<'dusk' | 'dawn' | 'day', THREE.Texture>> = {};
+  /** The light the sky gives at this time of day, worked out the first time it is needed. */
+  const glow = (when: 'dusk' | 'dawn' | 'day') => (done[when] ??= (() => {
+    const { day, dawn } = uniforms;
+    const was = [day.value, dawn.value];
+    [day.value, dawn.value] = { dusk: [0, 0], dawn: [0, 0.75], day: [1, 0] }[when];
+    const t = pmrem.fromScene(only, 0.02, 0.1, 60).texture;
+    [day.value, dawn.value] = was;
+    return t;
+  })());
+  return { mesh, glow, sun: uniforms.sun.value, set(day: number, dawn: number) { uniforms.day.value = day; uniforms.dawn.value = dawn; } };
 }

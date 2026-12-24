@@ -97,6 +97,13 @@ export function makeLaptop() {
   const kh = ROWS.reduce((n, _r, i) => n + rowH(i), 0);
   part(flatUp(sheet(kw + 0.012, kh + 0.012, 0.009)), well, 0, Y + 0.0003, kz + kh / 2);
   const keys: THREE.BufferGeometry[] = [];
+  /* Most keys are the same size, so each size is shaped once and copied. */
+  const caps = new Map<string, THREE.BufferGeometry>();
+  const cap = (w: number, d: number) => {
+    const k = `${w.toFixed(4)} ${d.toFixed(4)}`;
+    if (!caps.has(k)) caps.set(k, new RoundedBoxGeometry(w, 0.006, d, 2, 0.0024));
+    return caps.get(k)!.clone();
+  };
   const [lc, lg] = canvas(2048, Math.round((2048 * kh) / kw));
   const px = 2048 / kw;
   lg.fillStyle = '#ffffff';
@@ -108,7 +115,7 @@ export function makeLaptop() {
     const d = rowH(r);
     row.forEach(([units, label]) => {
       const w = units * u;
-      keys.push(new RoundedBoxGeometry(w - 0.0046, 0.006, d - 0.0046, 3, 0.0024).translate(x + w / 2, 0, z + d / 2));
+      keys.push(cap(w - 0.0046, d - 0.0046).translate(x + w / 2, 0, z + d / 2));
       const word = label.length > 1 && r > 0;
       lg.font = `500 ${r === 0 ? 26 : word ? 30 : 52}px Archivo, sans-serif`;
       lg.fillText(label, (x + w / 2 + kw / 2) * px, (z + d / 2 - kz) * px + 2);
