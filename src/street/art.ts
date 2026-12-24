@@ -1022,7 +1022,7 @@ export function coverArt(name: string, kanji: string, color: string, vol: number
     g.lineWidth = 12;
     g.strokeStyle = '#2a1248';
     g.strokeRect(6, 6, 628, 884);
-  });
+  }, true);
 }
 
 /** A travel poster: sea, sunrise and a gate on the hill. */
