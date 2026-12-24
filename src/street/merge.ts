@@ -29,3 +29,41 @@ export function merge(list: THREE.BufferGeometry[]) {
   out.setIndex(new THREE.BufferAttribute(index, 1));
   return out;
 }
+
+/**
+ * For phones: every plain-coloured shape goes into one of a few big ones, with its colour kept on the shape itself.
+ * Each separate paint costs a phone's processor about as much as drawing the shape does.
+ */
+export function pool(batches: Map<THREE.Material, THREE.BufferGeometry[]>, keep: THREE.Material[] = []) {
+  const pooled = new Map<string, { like: THREE.MeshStandardMaterial; list: THREE.BufferGeometry[]; colors: { n: number; c: THREE.Color }[] }>();
+  const near = (v: number, step: number) => Math.round(v / step) * step;
+  for (const [m, list] of batches) {
+    const s = m as THREE.MeshStandardMaterial;
+    const plain = s.type === 'MeshStandardMaterial' && !s.map && !s.normalMap && !s.alphaMap && !s.emissiveMap && !s.transparent && !s.vertexColors
+      && (s.emissive.getHex() === 0 || s.emissiveIntensity === 0) && !Object.hasOwn(s, 'onBeforeCompile');
+    if (!plain || keep.includes(m)) continue;
+    const key = [near(s.roughness, 0.25), near(s.metalness, 0.5), s.side, s.flatShading, near(s.envMapIntensity, 0.5)].join();
+    let p = pooled.get(key);
+    if (!p) pooled.set(key, (p = { like: s, list: [], colors: [] }));
+    p.list.push(...list);
+    p.colors.push(...list.map((g) => ({ n: g.attributes.position.count, c: s.color })));
+    batches.delete(m);
+  }
+  return [...pooled.values()].map(({ like, list, colors }) => {
+    const g = merge(list);
+    const all = new Uint8Array(g.attributes.position.count * 4);
+    let i = 0;
+    for (const { n, c } of colors) {
+      const four = [c.r, c.g, c.b, 1].map((v) => Math.round(Math.sqrt(Math.min(1, v)) * 255));
+      for (let k = 0; k < n; k++, i += 4) all.set(four, i);
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(all, 4, true));
+    const m = like.clone();
+    m.color.set('#ffffff');
+    m.vertexColors = true;
+    /* Kept as square roots, so dark colours do not turn into steps. */
+    m.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\nvColor.rgb *= vColor.rgb;'); };
+    m.customProgramCacheKey = () => 'pool';
+    return { g, m };
+  });
+}
