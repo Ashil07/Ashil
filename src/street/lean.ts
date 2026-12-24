@@ -21,7 +21,7 @@ export class LeanFinish {
   private blur = new THREE.ShaderMaterial({
     uniforms: { map: { value: null }, way: { value: new THREE.Vector2() } }, vertexShader, depthTest: false, depthWrite: false,
     fragmentShader: `uniform sampler2D map; uniform vec2 way; varying vec2 u;
-      void main(){ vec3 c = vec3(0.); float n = 0.; for (int i = -6; i <= 6; i++) { float f = float(i); float w = exp(-f * f * .07) + .22 * exp(-f * f * .02); c += texture2D(map, u + way * f).rgb * w; n += w; } gl_FragColor = vec4(c / n, 1.); }`,
+      void main(){ vec3 c = vec3(0.); float n = 0.; for (int i = -9; i <= 9; i++) { float f = float(i); float w = exp(-f * f * .034) * (1. - f * f / 100.); c += texture2D(map, u + way * f).rgb * w; n += w; } gl_FragColor = vec4(c / n, 1.); }`,
   });
   private last: THREE.ShaderMaterial;
   private quad = new FullScreenQuad();
@@ -71,10 +71,10 @@ export class LeanFinish {
     this.pass(renderer, this.bright, c);
     const { map, way } = this.blur.uniforms;
     map.value = c.texture;
-    way.value.set(1.6 / c.width, 0);
+    way.value.set(1 / c.width, 0);
     this.pass(renderer, this.blur, b);
     map.value = b.texture;
-    way.value.set(0, 1.6 / c.height);
+    way.value.set(0, 1 / c.height);
     this.pass(renderer, this.blur, a);
     /* One glow does the work of the desktop's five, so it has to be stronger. */
     this.last.uniforms.power.value = this.strength() * 2.2;
