@@ -90,6 +90,8 @@ header nav a:is(:hover, :focus-visible, [aria-current]) { color: #fff; backgroun
 .screen h1 { position: absolute; left: 92px; top: 322px; margin: 0; font: 800 198px/178px 'Archivo', system-ui, sans-serif; letter-spacing: -5px; pointer-events: auto; cursor: default; }
 .screen p { position: absolute; left: 826px; top: 562px; font-size: 42px; line-height: 54px; color: #c3c9ec; }
 .screen p span { display: block; }
+/* On phones the laptop draws this page itself; the real text stays here, unseen, for touch and screen readers. */
+.screen.inside { opacity: 0 !important; }
 .word { display: block; white-space: nowrap; }
 /* The letters are painted on a canvas (name.ts). The real text sits underneath, for pointers and screen readers. */
 .l { display: inline-block; }

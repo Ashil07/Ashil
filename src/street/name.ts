@@ -20,9 +20,21 @@ const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const smooth = (v: number) => { const t = clamp(v); return t * t * t * (t * (t * 6 - 15) + 10); };
 const settle = (v: number) => { const t = clamp(v); return 1 - Math.pow(1 - t, 3) * (1 - 1.1 * t); };
 
-export function makeName(canvas: HTMLCanvasElement, title: HTMLElement) {
+/** `onDraw` is told after every picture, with how many seconds the opening has run. */
+export function makeName(canvas: HTMLCanvasElement, title: HTMLElement, onDraw?: (clock: number) => void) {
   const g = canvas.getContext('2d')!;
-  const load = (src: string) => { const i = new Image(); i.src = src; return i; };
+  /* Unpacked ahead of time, so the first letter that shows a picture does not have to wait for it. */
+  const load = (src: string) => {
+    const held = { pic: null as CanvasImageSource | null, w: 1, h: 1 };
+    const i = new Image();
+    i.src = src;
+    void i.decode().then(async () => {
+      held.w = i.naturalWidth;
+      held.h = i.naturalHeight;
+      held.pic = await createImageBitmap(i).catch(() => i);
+    }).catch(() => {});
+    return held;
+  };
   const street = load('/tex/street.webp');
   const scenes = load('/tex/name.webp');
   const spans = [...title.querySelectorAll<HTMLElement>('.l')];
@@ -30,15 +42,17 @@ export function makeName(canvas: HTMLCanvasElement, title: HTMLElement) {
   const s = scratch.getContext('2d')!;
   let letters: Letter[] = [];
   let scale = 1;
+  let least = 1;
   let clock = -1;
   let last = 0;
   let live = false;
   let next = 0;
   let touched = false;
   let idle = 0;
+  let seen = 0;
 
   function measure() {
-    scale = Math.min(2, Math.max(1, (innerWidth * Math.min(2, devicePixelRatio)) / 1600));
+    scale = Math.min(2, Math.max(least, (innerWidth * Math.min(2, devicePixelRatio)) / 1600));
     canvas.width = PAD.w * scale;
     canvas.height = PAD.h * scale;
     canvas.style.top = `${title.offsetTop - PAD.y}px`;
@@ -68,9 +82,9 @@ export function makeName(canvas: HTMLCanvasElement, title: HTMLElement) {
 
   function paint(l: Letter, fill: Fill) {
     if (fill === 'ink') { s.fillStyle = INK; s.fillRect(0, 0, l.w + PAD.x * 2, l.h + PAD.x * 2); return; }
-    if (fill === 'street') { s.drawImage(street, PAD.x - 190 + 92 - l.x, PAD.x - 90 + PAD.y - l.y, 1800, (1800 * street.naturalHeight) / (street.naturalWidth || 1)); return; }
+    if (fill === 'street') { if (street.pic) s.drawImage(street.pic, PAD.x - 190 + 92 - l.x, PAD.x - 90 + PAD.y - l.y, 1800, (1800 * street.h) / street.w); return; }
     const k = Math.max((l.w + 12) / TILE.w, l.h / TILE.h);
-    s.drawImage(scenes, fill * TILE.w, 0, TILE.w, TILE.h, PAD.x + l.w / 2 - (TILE.w * k) / 2, PAD.x + l.h / 2 - (TILE.h * k) / 2 + 2, TILE.w * k, TILE.h * k);
+    if (scenes.pic) s.drawImage(scenes.pic, fill * TILE.w, 0, TILE.w, TILE.h, PAD.x + l.w / 2 - (TILE.w * k) / 2, PAD.x + l.h / 2 - (TILE.h * k) / 2 + 2, TILE.w * k, TILE.h * k);
   }
 
   /** One letter: its layers of water, cut to its shape. */
@@ -147,6 +161,7 @@ export function makeName(canvas: HTMLCanvasElement, title: HTMLElement) {
       const [mx, my] = i ? [0, 0] : [(800 - l.x - l.w / 2) * (1 - home), (500 - title.offsetTop + PAD.y - l.y - l.h / 2) * (1 - home)];
       draw(l, l.x + mx, l.y + my + climb, climb > 0.3 ? l.y + my + l.base + 6 : PAD.h);
     });
+    onDraw?.(clock);
     if (busy) requestAnimationFrame(frame);
     else live = false;
   }
@@ -188,12 +203,13 @@ export function makeName(canvas: HTMLCanvasElement, title: HTMLElement) {
     enter(i);
     setTimeout(() => leave(i), 900);
   }, 2600);
-  addEventListener('resize', () => { if (clock < 0) return; const kept = letters.map((l) => l.layers); measure(); letters.forEach((l, i) => (l.layers = kept[i])); wake(); }, on);
+  /* A phone's address bar also counts as a resize; only a change of width matters here. */
+  addEventListener('resize', () => { if (clock < 0 || innerWidth === seen) return; seen = innerWidth; const kept = letters.map((l) => l.layers); measure(); letters.forEach((l, i) => (l.layers = kept[i])); wake(); }, on);
 
   return {
     /** Plays the opening from the start. */
-    start() { measure(); clock = 0; wake(); },
-    reset() { clock = -1; live = false; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); },
+    start(light = false) { least = light ? 0.64 : 1; seen = innerWidth; measure(); clock = 0; wake(); },
+    reset() { clock = -1; live = false; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, canvas.width, canvas.height); onDraw?.(0); },
     dispose() { off.abort(); clearInterval(hint); clock = -1; },
   };
 }

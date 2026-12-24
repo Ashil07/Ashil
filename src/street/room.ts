@@ -1,9 +1,9 @@
 /** Ashil's room: upstairs, across the road from the shops, with a window over the street and a shelf of manga. */
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { boardArt, coverArt, monitorArt, posterArt, spineArt, tatamiArt, texture, canvas, seeded } from './art';
 import { series } from './content';
 import { makeLaptop } from './laptop';
+import { merge, pool } from './merge';
 
 export const ROOM = { floor: 3.3, left: -6.2, right: -0.2, front: 11.5, back: 16.9, window: { x: -2.2, w: 2.9, low: 0.78, high: 2.3 }, shelfZ: 15.1 };
 type Mat = THREE.MeshStandardMaterial;
@@ -14,10 +14,12 @@ type Kit = {
   boxGeo: (w: number, h: number, d: number) => THREE.BufferGeometry;
   glow: (color: string, w: number, h: number, o: number, x: number, y: number, z: number, rx?: number, parent?: THREE.Object3D, track?: boolean) => THREE.Mesh;
   stool: () => THREE.Group;
+  /** A phone: join more, for fewer things to draw. */
+  small: boolean;
 };
 type Book = { id: string; mesh: THREE.Mesh; home: THREE.Vector3; out: number; vol: number; kanji: string; color: string; name: string };
 
-export function makeRoom({ inner, wood, tint, flat, boxGeo, glow, stool }: Kit) {
+export function makeRoom({ inner, wood, tint, flat, boxGeo, glow, stool, small }: Kit) {
   const group = new THREE.Group();
   const { floor: F, left: L, right: R, front: Z0, back: Z1, window: win } = ROOM;
   const W = R - L;
@@ -113,7 +115,7 @@ export function makeRoom({ inner, wood, tint, flat, boxGeo, glow, stool }: Kit) 
   const mug = flat('#e2304a', 0.4);
   put(new THREE.CylinderGeometry(0.045, 0.04, 0.1, 20), mug, -3.12, F + desk + 0.05, Z0 + 0.8);
   put(new THREE.TorusGeometry(0.03, 0.009, 8, 16), mug, -3.17, F + desk + 0.05, Z0 + 0.8);
-  const laptop = makeLaptop();
+  const laptop = makeLaptop(small);
   laptop.group.position.set(-2.2, F + desk, Z0 + 0.6);
   laptop.group.rotation.y = -0.2;
   group.add(laptop.group);
@@ -203,18 +205,20 @@ export function makeRoom({ inner, wood, tint, flat, boxGeo, glow, stool }: Kit) 
     return texture(c);
   }
 
-  batches.forEach((list, m) => {
-    const o = new THREE.Mesh(mergeGeometries(list), m);
+  const place = (g: THREE.BufferGeometry, m: THREE.Material) => {
+    const o = new THREE.Mesh(g, m);
     o.castShadow = m !== paper && m !== bulb && m !== shade;
     o.receiveShadow = true;
     group.add(o);
-  });
+  };
+  if (small) pool(batches, [paper, bulb, shade]).forEach(({ g, m }) => place(g, m));
+  batches.forEach((list, m) => place(merge(list), m));
 
   let chosen: string | null = null;
   let hover: string | null = null;
   const to = new THREE.Vector3();
   return {
-    group, books, face: laptop.face, setLid: laptop.setLid,
+    group, books, face: laptop.face, setLid: laptop.setLid, show: laptop.show,
     choose(id: string | null) {
       chosen = id;
       const b = books.find((k) => k.id === id);

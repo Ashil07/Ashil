@@ -6,7 +6,8 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { InkPass, softenLight } from './anime';
+import { FILM, InkPass, softenLight } from './anime';
+import { LeanFinish } from './lean';
 import { papers, RENT_X, shops, stops, VAN_X, winId, wins, type Shop } from './content';
 import { bladeArt, blossomArt, boardArt, canvas, glowArt, lanternArt, muralArt, nextPainting, norenArt, openArt, petalArt, seeded, shutterArt, signArt, stopArt, texture, vendingArt, windowArt } from './art';
 import { makeSky } from './sky';
@@ -18,7 +19,7 @@ import { makeVan } from './van';
 import { makeBoat } from './boat';
 import { makeChute } from './chute';
 import { type Coast, GATES, ground, LAST_GATE, makeCoast, PATH_X, RACK, vanOnRoad } from './coast';
-import { merge } from './merge';
+import { merge, pool } from './merge';
 
 const OPEN_H = 2.5;
 const FLOOR = 0.16;
@@ -82,6 +83,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
       return t;
     });
   const pbr = async (name: string, metres: number, color: THREE.ColorRepresentation = '#fff', rough = 1) => {
+    /* Phones skip the bump pictures: hard to see at that size, and three fewer lookups for every dot on the screen. */
+    if (small) return new THREE.MeshStandardMaterial({ map: await load(`${name}_Diffuse`, true, metres), color, roughness: rough * 0.8 });
     const [map, normalMap, arm] = await Promise.all([load(`${name}_Diffuse`, true, metres), load(`${name}_nor_gl`, false, metres), load(`${name}_arm`, false, metres)]);
     return new THREE.MeshStandardMaterial({ map, normalMap, normalScale: new THREE.Vector2(0.45, 0.45), roughnessMap: arm, aoMap: arm, color, roughness: rough });
   };
@@ -686,15 +689,20 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
 
   await breathe();
   /* ---------- Ashil's room, across the road ---------- */
-  const den = makeRoom({ inner, wood, tint, flat, boxGeo, glow, stool });
+  const inside3d = small && !still;
+  const den = makeRoom({ inner, wood, tint, flat, boxGeo, glow, stool, small });
   scene.add(den.group);
+  /* On phones the name is part of the laptop's own picture, so it can never slip off the screen. */
+  if (inside3d) den.show(() => {});
 
   const flush = (parent: THREE.Object3D) => {
-    batches.forEach((list, m) => {
-      const o = new THREE.Mesh(merge(list), m);
+    const place = (g: THREE.BufferGeometry, m: THREE.Material) => {
+      const o = new THREE.Mesh(g, m);
       o.castShadow = o.receiveShadow = true;
       parent.add(o);
-    });
+    };
+    if (small) pool(batches).forEach(({ g, m }) => place(g, m));
+    batches.forEach((list, m) => place(merge(list), m));
     batches.clear();
   };
   flush(scene);
@@ -823,16 +831,13 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     uniforms: { tDiffuse: { value: null }, t: { value: 0 }, v: { value: 1 }, iris: { value: new THREE.Vector4(0.5, 0.5, 9, 1) } },
     vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `uniform sampler2D tDiffuse; uniform float t, v; uniform vec4 iris; varying vec2 u; float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233)) + t) * 43758.5453); }
-      void main(){ vec3 c = texture2D(tDiffuse, u).rgb; float l = dot(c, vec3(.299, .587, .114));
-        c = mix(vec3(l), c, 1.18);
-        c += mix(vec3(.035, .0, .085), vec3(.03, .012, -.02), smoothstep(.1, .75, l)) * (.35 + .65 * v);
-        vec2 d = u - .5; c *= 1. - dot(d, d) * .45 * v; c += (h(u * 900.) - .5) * .012;
-        /* The round wipe: iris is its middle, its radius, and the screen's shape. */
-        float r = length((u - iris.xy) * vec2(iris.w, 1.));
-        c = mix(c, vec3(1., .82, .29), smoothstep(iris.z - .002, iris.z, r)); c = mix(c, vec3(.075, .055, .2), smoothstep(iris.z + .012, iris.z + .015, r));
+      void main(){ vec3 c = texture2D(tDiffuse, u).rgb; ${FILM}
         gl_FragColor = vec4(c, 1.); }`,
   });
   composer.addPass(film);
+  const lean = small ? new LeanFinish(camera, film.uniforms, () => bloom.strength) : null;
+  /** Where the scene is first drawn, before the finishing. */
+  const sheet = lean?.target ?? target;
 
   /* ---------- camera ---------- */
   let narrow = false;
@@ -894,15 +899,17 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   let away = false;
   let dayGoal = 0;
   let quality = Math.min(devicePixelRatio, small ? 1.5 : 1.3);
-  const lowest = small ? 1 : 0.7;
-  /* Phones draw lighter while things move, and sharp as soon as you stop to read. */
+  const lowest = small ? 1.25 : 0.7;
+  /* Phones draw lighter while things move, and sharp inside an open shop, where there is something to read. */
   let clear = Math.min(devicePixelRatio, 2.5);
   let sharp = false;
   const density = () => (sharp ? Math.max(clear, quality) : quality);
 
+  /* The canvas's own size, not the window's: a phone's address bar changes the window but not the canvas. */
+  let [wide, high] = [0, 0];
   function resize() {
-    const w = innerWidth;
-    const h = innerHeight;
+    const w = (wide = el.clientWidth || innerWidth);
+    const h = (high = el.clientHeight || innerHeight);
     narrow = w / h < 0.9;
     camera.aspect = w / h;
     camera.fov = narrow ? Math.min(72, THREE.MathUtils.radToDeg(2 * Math.atan(2.05 / (6.6 * camera.aspect)))) : Math.max(38, Math.min(50, 66 / camera.aspect));
@@ -911,14 +918,15 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     const quality = density();
     renderer.setPixelRatio(quality);
     renderer.setSize(w, h, false);
-    composer.setPixelRatio(quality);
-    composer.setSize(w, h);
+    if (lean) lean.resize(w * quality, h * quality, quality);
+    else { composer.setPixelRatio(quality); composer.setSize(w, h); }
     road.resize(w * quality, h * quality);
     lines.resize(w * quality, h * quality, quality);
     petalMat.uniforms.k.value = (h * quality) / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
   }
   resize();
-  addEventListener('resize', resize);
+  const refit = () => { if (el.clientWidth !== wide || el.clientHeight !== high) resize(); };
+  addEventListener('resize', refit);
 
   const [cA, cB] = [new THREE.Color(), new THREE.Color()];
   /** Night, sunrise and midday versions of one value, mixed for this moment. */
@@ -954,7 +962,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   const ray = new THREE.Raycaster();
   let hovered: string | null = null;
   const pick = (e: PointerEvent | MouseEvent) => {
-    ray.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), camera);
+    ray.setFromCamera(new THREE.Vector2((e.clientX / wide) * 2 - 1, 1 - (e.clientY / high) * 2), camera);
     if (at > 0.6 && ray.intersectObject(cat.group, true).some((h) => h.object.visible)) return 'cat';
     if (at < SKILLS + 0.4) {
       const hit = ray.intersectObjects(den.books.map((b) => b.mesh), false)[0];
@@ -974,7 +982,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   };
   const onUi = (e: Event) => (e.target as Element | null)?.closest?.('a,button,[data-ui]');
   const move = (e: PointerEvent) => {
-    mouse.set(e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5);
+    mouse.set(e.clientX / wide - 0.5, e.clientY / high - 0.5);
     cat.wake();
     if (e.pointerType === 'touch') return;
     const id = onUi(e) || sail ? null : pick(e);
@@ -1005,6 +1013,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   let previous = performance.now();
   let slow = 0;
   let rested = 0;
+  let steady = false;
   let fast = 0;
   let running = true;
   let bookShadow = false;
@@ -1033,22 +1042,27 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     requestAnimationFrame(tick);
     const raw = (now - previous) / 1000;
     /* Sharp pictures cost more, so while you read there are half as many of them. */
-    if (sharp && raw < 0.027) return;
+    if ((sharp || steady) && raw < 0.027) return;
     previous = now;
     step(Math.min(raw, 0.05), now / 1000);
     /* Slow computer: draw fewer pixels rather than drop frames. */
     if (small) {
-      const reading = boot === 1 && at > 0.6 && !sail && Math.abs(scroll - at) < 0.004 && bays.every((b) => b.goal === b.open);
+      const reading = !sail && Math.abs(scroll - at) < 0.02 && bays.some((b) => b.goal === 1 && b.open === 1);
       rested = reading ? rested + raw : 0;
       if (sharp !== (rested > 0.25 && clear > quality * 1.1)) { sharp = !sharp; slow = 0; resize(); }
     }
     if (sharp) {
       slow = raw > 0.055 && raw < 0.25 ? slow + 1 : Math.max(0, slow - 0.5);
       if (slow > 20) { clear *= 0.82; slow = 0; resize(); }
-    } else if (raw < 0.25 && frame > 40 && limit === Infinity) {
+    } else if (steady && limit === Infinity && raw < 0.25) {
+      slow = raw > 0.045 ? slow + 1 : Math.max(0, slow - 0.5);
+      if (slow > 40 && quality > 1) { quality = 1; slow = 0; resize(); }
+    } else if (!steady && raw < 0.25 && frame > 40 && limit === Infinity) {
       slow = raw > 0.026 ? slow + 1 : Math.max(0, slow - 0.5);
       fast = raw < 0.018 ? fast + 1 : 0;
       if (slow > 40 && quality > lowest) { quality = Math.max(lowest, quality * 0.82); slow = 0; resize(); }
+      /* Still slow at the lightest: an even 30 pictures a second looks smoother than an uneven 40. */
+      else if (small && slow > 90) { steady = true; slow = 0; }
     }
   };
   /** Lays the real, selectable text exactly over the laptop's screen by handing the browser the same projection. */
@@ -1059,8 +1073,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     const o = THREE.MathUtils.smoothstep(boot, 0.5, 0.66) * (1 - THREE.MathUtils.smoothstep(at, 0.6, 0.8));
     if (o === 0 && !pageShown) return;
     pageShown = o > 0;
-    const w = innerWidth;
-    const h = innerHeight;
+    const w = wide;
+    const h = high;
     den.face.updateWorldMatrix(true, false);
     const m = pageM.set(w / 2, 0, 0, w / 2, 0, -h / 2, 0, h / 2, 0, 0, 0, 0, 0, 0, 0, 1)
       .multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse).multiply(den.face.matrixWorld).multiply(pagePx).elements;
@@ -1070,6 +1084,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   }
   /** How far the visitor can get while the rest is still being built: the room, then the street, then everywhere. */
   let limit = SKILLS;
+  let mirror = 0;
+  let stood = 0;
   function step(dt: number, time: number, draw = true) {
     frame++;
     const goal = Math.min(scroll, limit);
@@ -1213,7 +1229,8 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     /* The opening: in front of a shut laptop, the lid lifts, then the camera moves into the screen. */
     if (begun && boot < 1) {
       boot = Math.min(1, boot + dt / (scroll > 0.04 ? 0.7 : 2.9));
-      bookShadow = true;
+      /* The lid stops moving at 0.62, and its shadow need not follow every single picture on a phone. */
+      bookShadow = boot === 1 || (boot < 0.66 && (!small || frame % 3 === 0));
     }
     den.setLid(THREE.MathUtils.smootherstep(boot, 0.08, 0.62), boot === 1);
     if (boot < 1) {
@@ -1250,7 +1267,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
 
     den.group.visible = at < SKILLS + 0.75;
     if (den.group.visible && den.update(dt, time, narrow, still) && frame % 2) bookShadow = true;
-    let shadows = bookShadow || frame % 4 === 0 && (cat.moving || frame < 30) || (at > VAN - 0.5 && at < VAN + 2 && frame % 2 === 0);
+    let shadows = bookShadow || frame % (small ? 12 : 4) === 0 && (cat.moving || frame < 30) || (at > VAN - 0.5 && at < VAN + 2 && frame % (small ? 4 : 2) === 0);
     for (const b of bays) {
       const speed = b.goal > b.open ? 1 / 1.75 : 1 / 1.25;
       const before = b.open;
@@ -1264,7 +1281,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
       b.shutter.position.z = -0.12 + shake * 0.7;
       b.room.visible = b.open > 0;
       (b.leak.material as THREE.MeshBasicMaterial).opacity = (0.42 + e * 0.2) * (1 - day);
-      if (moving) shadows = shadows || frame % 2 === 0;
+      if (moving) shadows = shadows || frame % (small ? 5 : 2) === 0;
       const cloth = b.room.userData.noren as THREE.Mesh;
       if (b.room.visible && !still) cloth.rotation.x = Math.sin(time * 1.3 + b.shop.x) * 0.05;
     }
@@ -1351,13 +1368,21 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     film.uniforms.t.value = still ? 0 : time % 10;
     if (!draw) return;
     renderer.shadowMap.needsUpdate = shadows || frame < 3;
-    if (limit > SKILLS && (at > SKILLS + 0.2 && !away && frame % (small ? 3 : 2) === 0 || (indoor > 0 && frame % 8 === 0))) road.reflect(renderer, scene, camera, coast ? [rain, petals, den.group, coast.group] : [rain, petals, den.group]);
-    composer.render(dt);
+    const hide = coast ? [rain, petals, den.group, coast.group] : [rain, petals, den.group];
+    if (small) {
+      /* Drawing the street twice is what makes a phone stutter, so its mirror is only refreshed while you stand still. */
+      const calmly = Math.abs(goal - at) < 0.01;
+      mirror = THREE.MathUtils.damp(mirror, calmly && !away ? 1 : 0, calmly ? 4 : 9, dt);
+      road.fade(mirror);
+      stood = calmly ? stood + 1 : 0;
+      if (limit > SKILLS && !away && at > SKILLS + 0.2 && stood % 20 === 1) road.reflect(renderer, scene, camera, hide);
+    } else if (limit > SKILLS && (at > SKILLS + 0.2 && !away && frame % 2 === 0 || (indoor > 0 && frame % 8 === 0))) road.reflect(renderer, scene, camera, hide);
+    if (lean) lean.render(renderer, scene, camera); else composer.render(dt);
   }
   light();
   /** Gets shaders ready in the background. Left to itself the browser does them one by one and freezes. */
   const prepare = (what: THREE.Object3D) => {
-    renderer.setRenderTarget(target);
+    renderer.setRenderTarget(sheet);
     const p = renderer.compileAsync(what, camera, scene);
     renderer.setRenderTarget(null);
     return p;
@@ -1369,7 +1394,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     const eye = new THREE.PerspectiveCamera(60, camera.aspect, 0.1, 900);
     eye.position.set(p[0], p[1], p[2]);
     eye.lookAt(l[0], l[1], l[2]);
-    renderer.setRenderTarget(target);
+    renderer.setRenderTarget(sheet);
     renderer.render(scene, eye);
     renderer.setRenderTarget(null);
     [shown.visible, hidden.visible] = was;
@@ -1381,11 +1406,17 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     const quad = new THREE.BufferGeometry();
     quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, 3, 0, -1, -1, 0, 3, -1, 0], 3));
     quad.setAttribute('uv', new THREE.Float32BufferAttribute([0, 2, 0, 0, 2, 0], 2));
-    output.material.defines = { SRGB_TRANSFER: '', NEUTRAL_TONE_MAPPING: '' };
-    const b = bloom as unknown as { separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material; materialHighPassFilter: THREE.Material; blendMaterial: THREE.Material };
-    for (const m of [lines.material, ...b.separableBlurMaterials, b.compositeMaterial, b.materialHighPassFilter, b.blendMaterial, output.material]) passes.add(new THREE.Mesh(quad, m));
     const last = new THREE.Scene();
-    last.add(new THREE.Mesh(quad, film.material));
+    if (lean) {
+      const m = lean.materials();
+      for (const k of m.off) passes.add(new THREE.Mesh(quad, k));
+      last.add(new THREE.Mesh(quad, m.on));
+    } else {
+      output.material.defines = { SRGB_TRANSFER: '', NEUTRAL_TONE_MAPPING: '' };
+      const b = bloom as unknown as { separableBlurMaterials: THREE.Material[]; compositeMaterial: THREE.Material; materialHighPassFilter: THREE.Material; blendMaterial: THREE.Material };
+      for (const m of [lines.material, ...b.separableBlurMaterials, b.compositeMaterial, b.materialHighPassFilter, b.blendMaterial, output.material]) passes.add(new THREE.Mesh(quad, m));
+      last.add(new THREE.Mesh(quad, film.material));
+    }
     /* Only what the opening shows. The rest follows in `finish`. */
     step(0.016, 0, false);
     const view = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
@@ -1401,6 +1432,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
   let gone = false;
   let hurry = scrollY > innerHeight * 0.3 || still;
   let calm = 0;
+  let named = false;
   let since = 0;
   /** Waits for a quiet moment: after the opening, or as soon as the visitor scrolls on. Then a few milliseconds of work per frame. */
   const rest = () => new Promise<void>((done) => {
@@ -1408,11 +1440,16 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     if (!gone && since && performance.now() - since < 7) return done();
     const wait = () => {
       if (gone) return;
-      if (boot === 1 && !calm) calm = performance.now() + 1500;
-      if (hurry || scroll > 0.04 || (calm && performance.now() > calm)) setTimeout(go); else requestAnimationFrame(wait);
+      if (boot === 1 && !calm && (!inside3d || named)) calm = performance.now() + (small ? 300 : 1500);
+      /* A phone cannot build and scroll at once, so it builds in the pauses, or when the visitor has caught up with what is ready. */
+      const gliding = small && boot === 1 && Math.abs(Math.min(scroll, limit) - at) > 0.004;
+      if (hurry || (!gliding && (scroll > 0.04 || (calm && performance.now() > calm)))) setTimeout(go); else requestAnimationFrame(wait);
     };
     if (hurry) wait(); else requestAnimationFrame(wait);
   });
+  /* Nothing inside a hidden part needs its place worked out. */
+  const dozes = (o: THREE.Object3D) => { o.updateMatrixWorld = function (force) { if (this.visible) THREE.Object3D.prototype.updateMatrixWorld.call(this, force); }; };
+  [town, den.group, van.group, ...bays.map((b) => b.room)].forEach(dozes);
   const finish = async () => {
     for (let paint = nextPainting(); paint; paint = nextPainting()) { await rest(); renderer.initTexture(paint()); }
     let busy: Promise<unknown>[] = [];
@@ -1441,6 +1478,7 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     for (const some of [...oneOfEach(shore.group, 3), ...oneOfEach(chute.group, 3)]) { await rest(); busy.push(prepare(some)); }
     await Promise.all(busy);
     coast = shore;
+    [shore.group, chute.group].forEach(dozes);
     relight = true;
     await rest();
     const v = path[VAN + 2];
@@ -1459,6 +1497,11 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     /** Starts the opening, or skips it for someone who arrives further down the page. */
     begin(skip: boolean) { begun = true; if (skip) boot = 1; },
     finished,
+    /** Whether the laptop's page is drawn in the scene, and what draws it. */
+    inside: inside3d,
+    showPage: den.show,
+    /** The name has finished arriving, so the rest of the building may go on. */
+    nameDone() { named = true; },
     setScroll(v: number) { if (!sail) scroll = v; },
     /** The motorboat fetches the cat; `done` runs while the screen is covered, just before the page starts over. */
     sail(done: () => void) { if (!coast) done(); else if (!sail) sail = { t: 0, close: SAIL.close, done, splash: 0 }; },
@@ -1470,15 +1513,16 @@ export async function createStreet(el: HTMLCanvasElement, events: StreetEvents, 
     setDay(v: boolean) { dayGoal = v ? 1 : 0; },
     jump() { cat.jump(); },
     /** For checking the page: draw one exact moment. */
-    debug: { step, renderer, get quality() { return density(); }, get limit() { return limit; }, snap(v: number) { scroll = at = v; boot = 1; begun = true; }, set boot(v: number) { boot = v; begun = false; } },
+    debug: { step, renderer, scene, composer, get quality() { return density(); }, density(v: number) { quality = clear = v; resize(); }, get limit() { return limit; }, snap(v: number) { scroll = at = v; boot = 1; begun = true; }, set boot(v: number) { boot = v; begun = false; } },
     dispose() {
       gone = true;
       running = false;
-      removeEventListener('resize', resize);
+      removeEventListener('resize', refit);
       removeEventListener('pointermove', move);
       removeEventListener('click', click);
       document.removeEventListener('visibilitychange', visible);
       composer.dispose();
+      lean?.dispose();
       renderer.dispose();
     },
   };

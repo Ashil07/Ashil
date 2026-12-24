@@ -142,7 +142,23 @@ export default function App() {
     addEventListener('resize', onScroll);
 
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      name.current = makeName(letters.current!, screen.current!.querySelector('h1')!);
+      const title = screen.current!.querySelector('h1')!;
+      const role = screen.current!.querySelector('p')!;
+      name.current = makeName(letters.current!, title, (clock) => {
+        if (!street.current?.inside) return;
+        if (clock > 4.4) street.current.nameDone();
+        const size = parseFloat(getComputedStyle(role).lineHeight);
+        street.current.showPage((g) => {
+          if (clock <= 0) return;
+          g.drawImage(letters.current!, 0, title.offsetTop - 130, 1600, 640);
+          g.globalAlpha = Math.min(1, Math.max(0, (clock - 2.95) / 0.6));
+          g.font = getComputedStyle(role).font;
+          g.textBaseline = 'middle';
+          g.fillStyle = '#c3c9ec';
+          me.role.forEach((line, i) => g.fillText(line, role.offsetLeft, role.offsetTop + size * (i + 0.5)));
+          g.globalAlpha = 1;
+        });
+      });
       screen.current!.classList.add('painted');
     }
 
@@ -170,7 +186,7 @@ export default function App() {
           el.style.opacity = String(opacity);
           el.style.visibility = opacity ? 'visible' : 'hidden';
           if (opacity && !el.classList.contains('awake')) {
-            name.current?.start();
+            name.current?.start(street.current?.inside);
             el.classList.add('awake');
             document.documentElement.classList.add('awake');
           }
@@ -180,6 +196,7 @@ export default function App() {
       .then((s) => {
         if (gone) return s.dispose();
         street.current = s;
+        screen.current?.classList.toggle('inside', s.inside);
         if (import.meta.env.DEV) (window as unknown as { street: Street }).street = s;
         onScroll();
         setState('ready');

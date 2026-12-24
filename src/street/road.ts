@@ -6,7 +6,7 @@ export class WetRoad {
   private target: THREE.WebGLRenderTarget;
   private mirror = new THREE.PerspectiveCamera();
   private matrix = new THREE.Matrix4();
-  private uniforms = { tR: { value: null as THREE.Texture | null }, mR: { value: this.matrix }, uTime: { value: 0 }, uWet: { value: 1 }, uRain: { value: 1 } };
+  private uniforms = { tR: { value: null as THREE.Texture | null }, mR: { value: this.matrix }, uTime: { value: 0 }, uWet: { value: 1 }, uRain: { value: 1 }, uMirror: { value: 1 } };
 
   constructor(map: THREE.Texture, normalMap: THREE.Texture, private scale: number) {
     this.target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
@@ -20,7 +20,7 @@ export class WetRoad {
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 wPos = modelMatrix * vec4(position, 1.); vW = wPos.xyz; vR = mR * wPos;');
       s.fragmentShader = s.fragmentShader
         .replace('#include <common>', `#include <common>
-          uniform sampler2D tR; uniform float uTime, uWet, uRain; varying vec4 vR; varying vec3 vW;
+          uniform sampler2D tR; uniform float uTime, uWet, uRain, uMirror; varying vec4 vR; varying vec3 vW;
           float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
           float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
             return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -45,7 +45,7 @@ export class WetRoad {
           float graze = pow(1. - clamp(dot(normalize(vViewPosition), normalize(vNormal)), 0., 1.), 2.2);
           float amount = uWet * mix(.10 + .5 * graze, .32 + .62 * graze, pud);
           outgoingLight *= mix(1., mix(.62, .3, pud), uWet);
-          outgoingLight += refl * amount;
+          outgoingLight += refl * amount * uMirror;
           #include <opaque_fragment>`);
     };
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(110, 26).rotateX(-Math.PI / 2), material);
@@ -62,6 +62,9 @@ export class WetRoad {
     this.uniforms.uWet.value = wet;
     this.uniforms.uRain.value = rain;
   }
+
+  /** How much of the mirror picture shows, from 0 to 1. */
+  fade(v: number) { this.uniforms.uMirror.value = v; }
 
   /** Draw the street upside down into a texture, from a camera mirrored under the road. */
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, hide: THREE.Object3D[]) {

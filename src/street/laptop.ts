@@ -11,8 +11,9 @@ const D = 0.456;
 const LID = 0.436;
 
 /** Smooth metal and plastic: takes the stepped cartoon light back out of this one material. */
-const real = (p: THREE.MeshPhysicalMaterialParameters) => {
-  const m = new THREE.MeshPhysicalMaterial(p);
+const makeReal = (small: boolean) => ({ clearcoat, clearcoatRoughness, ...p }: THREE.MeshPhysicalMaterialParameters) => {
+  /* A phone does without the second, varnish layer. */
+  const m = small ? new THREE.MeshStandardMaterial(p) : new THREE.MeshPhysicalMaterial({ ...p, clearcoat: clearcoat ?? 0, clearcoatRoughness: clearcoatRoughness ?? 0 });
   m.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', (THREE.ShaderChunk.lights_physical_pars_fragment as string).replace('mix( dotNL, cel, .72 ) * directLight.color', 'dotNL * directLight.color / ( 1. + 3.2 * max( directLight.color.r, max( directLight.color.g, directLight.color.b ) ) )'));
   };
@@ -54,7 +55,8 @@ const ROWS: [number, string][][] = [
   [[1, 'fn'], [1, 'ctrl'], [1, 'alt'], [1.25, 'cmd'], [5, ''], [1.25, 'cmd'], [1, 'alt'], [1, '‹'], [1, '^'], [1, '›']],
 ];
 
-export function makeLaptop() {
+export function makeLaptop(small = false) {
+  const real = makeReal(small);
   const group = new THREE.Group();
   const part = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, parent: THREE.Object3D = group, cast = false) => {
     const o = new THREE.Mesh(g, m);
@@ -164,14 +166,33 @@ export function makeLaptop() {
   part(new THREE.PlaneGeometry(0.085, 0.085).rotateX(Math.PI), polish, 0, LID / 2, -0.0091, lid);
 
   const paper = new THREE.Color(PAPER);
+  let live: { g: CanvasRenderingContext2D; map: THREE.Texture } | null = null;
   const made = {
     group, face: screen,
+    /** Draws the page straight onto the screen, in the same 1600 by 1000 measure as the real text. */
+    show(draw: (g: CanvasRenderingContext2D) => void) {
+      if (!live) {
+        const [c, g] = canvas(1024, 640);
+        live = { g, map: texture(c) };
+        page.map = live.map;
+        page.needsUpdate = true;
+      }
+      const { g } = live;
+      g.setTransform(0.64, 0, 0, 0.64, 0, 0);
+      const back = g.createLinearGradient(0, 0, 0, 1000);
+      back.addColorStop(0, '#181a2e');
+      back.addColorStop(1, '#2a2d50');
+      g.fillStyle = back;
+      g.fillRect(0, 0, 1600, 1000);
+      draw(g);
+      live.map.needsUpdate = true;
+    },
     /** 0 is shut, 1 is open. The screen wakes near the end, and stays empty until the real text has been animated over it. */
     setLid(v: number, typed: boolean) {
-      if (typed !== !!page.map) { page.map = typed ? words : null; page.needsUpdate = true; }
+      if (!live && typed !== !!page.map) { page.map = typed ? words : null; page.needsUpdate = true; }
       lid.rotation.x = THREE.MathUtils.lerp(Math.PI / 2, -0.26, v);
       const on = THREE.MathUtils.smoothstep(v, 0.5, 0.8);
-      if (typed) page.color.setScalar(on);
+      if (typed || live) page.color.setScalar(on);
       else page.color.copy(paper).multiplyScalar(on);
     },
   };
