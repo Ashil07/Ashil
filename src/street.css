@@ -1,0 +1,223 @@
+@font-face { font-family: 'Dela Gothic One'; src: url('/fonts/DelaGothicOne.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Yusei Magic'; src: url('/fonts/YuseiMagic.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Rounded'; font-weight: 500; src: url('/fonts/Rounded-500.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Rounded'; font-weight: 800; src: url('/fonts/Rounded-800.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Archivo'; font-weight: 800; src: url('/fonts/Archivo-800.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Archivo'; font-weight: 500; src: url('/fonts/Archivo-500.woff2') format('woff2'); font-display: swap; }
+
+:root {
+  --night: #1d1848;
+  --enamel: rgb(30 24 78 / 0.88);
+  --lamp: #ffd24a;
+  --red: #e2304a;
+  --paper: #ffffff;
+  --dim: #d3cdf4;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; background: var(--night); scrollbar-color: #6a5cb8 #1d1848; }
+body { margin: 0; color: var(--paper); font: 500 1.0625rem/1.6 'Rounded', system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+h1, h2, h3, p, ul { margin: 0; }
+a { color: var(--lamp); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
+a:hover { color: #fff; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; border-radius: 3px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.street { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100lvh; display: block; }
+main { position: relative; pointer-events: none; }
+main a, main button, .card { pointer-events: auto; }
+
+header { position: fixed; z-index: 3; inset: 0 0 auto; display: flex; align-items: center; gap: clamp(1rem, 3vw, 2.5rem); padding: 1rem clamp(1rem, 4vw, 3.5rem); background: linear-gradient(rgb(24 18 66 / 0.72), rgb(24 18 66 / 0)); }
+.brand { font: 400 1.45rem/1 'Dela Gothic One', sans-serif; color: var(--paper); text-decoration: none; }
+header nav { display: flex; gap: clamp(0.8rem, 2vw, 1.8rem); margin-left: auto; }
+header nav a { color: var(--paper); text-decoration: none; padding: 0.35rem 0; background: linear-gradient(var(--lamp), var(--lamp)) 0 100% / 0 2px no-repeat; }
+header nav a:is(:hover, :focus-visible, [aria-current]) { color: #fff; background-size: 100% 2px; }
+.switches { display: flex; gap: 0.5rem; }
+.switches button:not(.cord) { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border: 0; border-radius: 50%; background-color: var(--enamel); color: var(--dim); cursor: pointer; --fill: var(--lamp); --on: #2a1650; }
+.switches button:not(.cord)[aria-pressed='true']:not(.filled) { color: var(--lamp); }
+.switches svg { width: 1.35rem; fill: currentColor; }
+.switches .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+/* The lamp: it hangs from the top edge, and its cord is the light switch (cord.ts moves it). */
+.cord { position: relative; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; }
+.cord.held { cursor: grabbing; }
+.cord:focus { outline: 0; }
+.cord svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cord .string { fill: none; stroke: #fff1d6; stroke-width: 1.8; stroke-linecap: round; pointer-events: none; }
+.cord .edge { stroke: #2a1650; stroke-width: 4.4; }
+.cord .grab { fill: transparent; stroke: transparent; stroke-width: 26; pointer-events: auto; }
+.cord .bead .grab { stroke: none; }
+.cord .bead path { fill: #f0b429; stroke: #2a1650; stroke-width: 1.8; stroke-linejoin: round; transition: fill 0.25s; }
+.cord .bead .cap { fill: #fff1d6; }
+.cord:is(:hover, .held) .bead path:not(.cap) { fill: #ffdc6b; }
+.cord:focus-visible .bead .grab { stroke: var(--lamp); stroke-width: 3; }
+.cord .shade { fill: #ea4530; stroke: #2a1650; stroke-width: 1.8; stroke-linejoin: round; }
+.cord .bulb { fill: #a79fd0; stroke: #2a1650; stroke-width: 1.8; transition: fill 0.3s; }
+.cord .shine { fill: #ffe28a; opacity: 0; pointer-events: none; filter: blur(9px); transition: opacity 0.35s; }
+.cord[aria-pressed='true'] .bulb { fill: #ffe89a; }
+.cord[aria-pressed='true'] .shine { opacity: 0.75; }
+
+.stop { scroll-margin-top: -17.5vh; min-height: 135vh; padding: 0 clamp(1rem, 6vw, 6rem); display: flex; align-items: center; }
+.hero { position: relative; z-index: 1; min-height: 135vh; }
+.contact { min-height: 100vh; }
+.intro, .contact { scroll-margin-top: 0; }
+.drive { min-height: 320vh; align-items: flex-end; justify-content: center; }
+.skip { position: sticky; bottom: 7vh; margin-bottom: 7vh; padding: 0.6rem 1.2rem; border-radius: 999px; background-color: var(--enamel); color: #fff; font-weight: 800; text-decoration: none; --fill: #fff; --on: #2a1650; }
+.gate { min-height: 100vh; scroll-margin-top: 0; }
+.gate .card { width: min(21rem, 100%); }
+.gate strong { font-size: 1.2rem; }
+.hero > * { max-width: 31rem; }
+.hero { flex-direction: column; align-items: flex-start; justify-content: center; }
+.hero h2, .hero .lead { text-shadow: 0 2px 20px rgb(24 14 62 / 0.8), 0 1px 3px rgb(24 14 62 / 0.7); }
+.hero h2 { font: 400 clamp(2.3rem, 3.9vw, 3.6rem)/1.1 'Dela Gothic One', sans-serif; letter-spacing: -0.01em; text-wrap: balance; }
+.lead { margin-top: 1rem; max-width: 27rem; }
+.go { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.4rem; margin-top: 1.6rem; }
+
+/* The laptop page. The 3D scene places it on the laptop's screen, so it is laid out once at 1600 by 1000. */
+.screen { position: fixed; z-index: 1; left: 0; top: 0; width: 1600px; height: 1000px; transform-origin: 0 0; visibility: hidden; overflow: hidden; background: linear-gradient(#121735, #232a5e); color: #f4f1ea; font-family: 'Archivo', system-ui, sans-serif; border-radius: 17px; }
+.screen h1 { position: absolute; left: 92px; top: 322px; margin: 0; font: 800 198px/178px 'Archivo', system-ui, sans-serif; letter-spacing: -5px; pointer-events: auto; cursor: default; }
+.screen p { position: absolute; left: 826px; top: 562px; font-size: 42px; line-height: 54px; color: #c3c9ec; }
+.screen p span { display: block; }
+.word { display: block; white-space: nowrap; }
+/* The letters are painted on a canvas (name.ts). The real text sits underneath, for pointers and screen readers. */
+.l { display: inline-block; }
+.letters { position: absolute; left: 0; width: 1600px; height: 640px; pointer-events: none; display: none; }
+.painted .letters { display: block; }
+.painted h1 { color: transparent; }
+.screen p { opacity: 1; }
+.awake.screen p, .awake .step-in { animation: appear 0.6s 2.95s backwards; }
+.awake .step-in { animation-delay: 3.3s; }
+html:not(.awake) .step-in { opacity: 0; }
+/* Gone as soon as the page moves; the scroll has done its job. */
+html.scrolled .step-in { opacity: 0; visibility: hidden; translate: 0 0.6rem; }
+@keyframes appear { from { opacity: 0; } }
+.intro { position: relative; min-height: 100vh; min-height: 100svh; justify-content: center; align-items: flex-end; padding-bottom: 9vh; }
+.step-in { position: relative; z-index: 2; padding: 0.7rem 1.4rem; border-radius: 6px; background-color: #f4f1ea; color: #121735; font: 800 1rem/1.3 'Archivo', system-ui, sans-serif; text-decoration: none; --fill: var(--lamp); --on: #121735; }
+.scrim { position: fixed; inset: 0; opacity: 0; transition: opacity 0.5s; background: linear-gradient(90deg, rgb(30 20 78 / 0.78), rgb(30 20 78 / 0.66) 30%, transparent 52%); }
+.at-home .scrim { opacity: 1; }
+.hero > * { opacity: 0; transition: opacity 0.4s; }
+.at-home .hero > *, .plain .hero > * { opacity: 1; }
+.on-paper header { background: none; }
+header .brand { transition: color 0.4s; }
+header nav a { transition: background-size 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), color 0.4s; }
+
+.button { display: inline-block; border: 0; cursor: pointer; padding: 0.68rem 1.25rem; font: 800 1rem/1.2 'Rounded', sans-serif; text-decoration: none; background-color: var(--lamp); color: #2a1650; border-radius: 999px; box-shadow: 0 3px 0 var(--side, #b3761a); --fill: #cf2440; --on: #fff; }
+/* The hover fill: a disc of --fill grows from --x --y until it covers the button (hover.ts places it). */
+.button, .row button, .switches button:not(.cord) { position: relative; }
+.button, .skip, .step-in, .row button, .switches button:not(.cord) { isolation: isolate; overflow: clip; transition: color 0.3s, translate 0.3s, scale 0.15s, box-shadow 0.3s, opacity 0.3s, visibility 0.3s; }
+:is(.button, .skip, .step-in, .row button, .switches button:not(.cord))::before {
+  content: ''; position: absolute; z-index: -1; left: 0; top: 0; width: var(--d, 0); height: var(--d, 0); margin: calc(var(--d, 0px) / -2); border-radius: 50%; background: var(--fill); pointer-events: none;
+  transform: translate(var(--x, 0), var(--y, 0)) scale(0); transition: transform 0.55s cubic-bezier(0.45, 0, 0.55, 1);
+}
+.filled:is(.button, .skip, .step-in, .row button, .switches button:not(.cord)) { color: var(--on); }
+.filled:is(.button, .skip, .step-in, .row button, .switches button:not(.cord))::before { transform: translate(var(--x), var(--y)) scale(1); transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.placing::before { transition: none !important; }
+.button.filled { translate: 0 -2px; box-shadow: 0 5px 0 var(--side-on, #7c1230); }
+.skip.filled, .step-in.filled { translate: 0 -1px; }
+.button:active { translate: 0 3px; scale: 0.97; box-shadow: 0 0 0 transparent; }
+.skip:active, .step-in:active, .row button:active, .switches button:not(.cord):active { scale: 0.95; }
+/* Text links draw their line from the left. */
+.links a, .used a, a.plain, .again { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 35% 1px no-repeat; padding-bottom: 0.15em; transition: background-size 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), color 0.3s; }
+:is(.links a, .used a, a.plain, .again):is(:hover, :focus-visible) { background-size: 100% 1px; }
+.plain { color: var(--paper); }
+
+.button.quiet { background-color: #fff; --side: #8b84c4; --fill: var(--lamp); --on: #2a1650; --side-on: #b3761a; }
+/* The project form */
+.thanks { margin-top: 0.9rem; }
+.thanks p + p { margin-top: 0.6rem; }
+.contact .card, .rent .card { width: min(28rem, 100%); }
+.rent .card { scroll-margin: 5rem 0 1rem; }
+.rent .more > div { padding-bottom: 6px; margin-bottom: -6px; }
+form { display: grid; grid-template-columns: 1fr 1fr; gap: 0.8rem; margin-top: 0.9rem; }
+.wide, .failure { grid-column: 1 / -1; }
+.field { display: flex; flex-direction: column; min-width: 0; }
+.field label { font-size: 0.95rem; }
+.field input, .field textarea { width: 100%; margin-top: 0.25rem; padding: 0.55rem 0.8rem; border: 2px solid #8f86d6; border-radius: 10px; background: rgb(12 8 44 / 0.55); color: #fff; font: 500 1rem/1.45 'Rounded', sans-serif; caret-color: var(--lamp); transition: border-color 0.25s, background-color 0.25s; }
+.field textarea { resize: vertical; min-height: 5.2rem; max-height: 14rem; }
+.field :is(input, textarea):hover { border-color: #c3bcf5; }
+.field :is(input, textarea):focus { outline: 0; border-color: var(--lamp); background: rgb(12 8 44 / 0.8); }
+.field [aria-invalid='true'] { border-color: #ff9d8f; }
+.why, .failure { color: #ffb9ae; font-size: 0.92rem; line-height: 1.4; }
+.why { margin-top: 0.25rem; }
+.failure:empty { display: none; }
+.trap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+form .button { justify-self: start; margin-top: 0.2rem; }
+.button[aria-disabled='true'] { opacity: 0.7; cursor: progress; }
+.again { border: 0; background-color: transparent; padding-inline: 0; color: var(--lamp); font: inherit; cursor: pointer; }
+.contact .home { margin-top: 1.1rem; }
+
+/* While the boat is out, the page steps aside. */
+.contact .card, header { transition: opacity 0.4s, visibility 0.4s; }
+.sailing .card, .sailing header { opacity: 0; visibility: hidden; }
+
+/* Dialogue box with a name plate, the way characters talk in a visual novel. */
+.card { position: relative; width: min(25.5rem, 100%); padding: 1rem 1.5rem 1.5rem; background: var(--enamel); border: 3px solid #fff; border-radius: 18px; }
+.card h2, .card h3 { width: fit-content; max-width: calc(100% + 0.6rem); margin: -2.3rem 0 0 -0.6rem; padding: 0.32em 0.8em 0.4em; font: 400 clamp(1.3rem, 2vw, 1.7rem)/1.15 'Dela Gothic One', sans-serif; text-wrap: balance; background: var(--red); border: 3px solid #fff; border-radius: 14px; }
+.card > p, .card > div > div > p { margin-top: 0.7rem; }
+.card .button { margin-top: 1.1rem; }
+.card .go { margin-top: 0; }
+/* The shelf as a list: one row for each series, one button for each volume. */
+.skills .card { width: min(28rem, 100%); }
+.row { display: grid; grid-template-columns: 5.6rem 1fr; gap: 0.3rem 0.6rem; margin-top: 0.8rem; }
+.card .row h3 { width: auto; max-width: none; margin: 0; padding: 0.42rem 0 0; font: 800 1rem/1.3 'Rounded', sans-serif; background: none; border: 0; }
+.row > div { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.row button { padding: 0.36rem 0.75rem; border: 2px solid var(--tone); border-radius: 8px; background-color: rgb(255 255 255 / 0.08); color: #fff; font: 500 0.95rem/1.3 'Rounded', sans-serif; cursor: pointer; --fill: #fff; --on: #2a1650; }
+.row button[aria-pressed='true'] { background-color: #fff; border-color: #fff; color: #2a1650; font-weight: 800; }
+.used { min-height: 3.2em; }
+.tools { color: var(--dim); font-size: 0.95rem; }
+.links { display: flex; flex-wrap: wrap; gap: 0.3rem 1.2rem; }
+.more { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.55s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s; }
+.more > div { overflow: hidden; min-height: 0; }
+.open .more { grid-template-rows: 1fr; opacity: 1; transition-delay: 0.35s; }
+.more img { width: 100%; height: auto; margin-top: 1rem; }
+.papers ul { list-style: none; padding: 0; margin-top: 1rem; }
+.papers li { padding: 0.6rem 0; border-top: 1px solid rgb(255 255 255 / 0.22); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.papers li span { color: var(--dim); }
+
+/* The page opens like a shop: a shutter that rolls up once the street is ready. */
+.cover { position: fixed; z-index: 5; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; background: linear-gradient(rgb(40 28 100 / 0.7), rgb(120 60 150 / 0.45) 55%, rgb(40 28 100 / 0.8)), url('/tex/painted_metal_shutter_Diffuse.webp') 0 100% / 900px, #5a4c9c; border-bottom: 14px solid #8b7dc8; transition: transform 1.3s cubic-bezier(0.6, 0.02, 0.2, 1) 0.15s, visibility 0s 1.5s; }
+.cover p { font: 400 clamp(1.8rem, 4vw, 3rem)/1 'Dela Gothic One', sans-serif; min-height: 1em; text-shadow: 0 2px 12px #000; }
+.cover-bar { width: 12rem; height: 5px; background: rgb(0 0 0 / 0.5); }
+.cover-bar i { display: block; height: 100%; background: var(--lamp); transform-origin: 0 0; transition: transform 0.3s; }
+.ready .cover, .plain .cover { transform: translateY(-101%); visibility: hidden; }
+
+/* No 3D on this device: the same shops as a simple page. */
+.page.plain .street { display: none; }
+.page.plain .stop { min-height: 0; padding-block: 2rem; }
+.page.plain .hero { min-height: 0; }
+.page.plain .screen { position: static; visibility: visible; width: 100%; height: auto; padding: 8rem 1rem 3rem; }
+.page.plain .screen h1, .page.plain .screen p { position: static; }
+.page.plain .screen h1 { font-size: clamp(2.6rem, 13vw, 8rem); line-height: 1; letter-spacing: -0.02em; }
+.page.plain .screen p { font-size: 1.3rem; line-height: 1.4; margin-top: 1rem; }
+.page.plain .step-in, .page.plain .scrim, .page.plain .drive { display: none; }
+.page.plain .card { width: min(40rem, 100%); }
+
+@media (max-aspect-ratio: 9/10) {
+  .stop { align-items: flex-end; padding: 55vh 0.75rem 1.2rem; min-height: 130vh; scroll-margin-top: -15vh; }
+  .intro, .contact, .gate { scroll-margin-top: 0; }
+  .gate { min-height: 100vh; }
+  .drive { min-height: 320vh; padding: 0; align-items: flex-end; }
+  .stop .card { position: sticky; bottom: 1.2rem; width: 100%; padding: 0.8rem 1.1rem 1.1rem; }
+  .card .button { margin-top: 0.9rem; }
+  form { grid-template-columns: 1fr; gap: 0.6rem; }
+  .field textarea { min-height: 4.6rem; }
+  .hero { align-items: flex-start; padding: 0 1.1rem 19vh; justify-content: flex-end; }
+  .scrim { background: linear-gradient(transparent 42%, rgb(24 18 66 / 0.85) 72%); }
+  .screen h1 { top: 202px; }
+  .screen p { left: 98px; top: 610px; font-size: 76px; line-height: 88px; }
+  .intro { min-height: 100svh; padding-bottom: 9vh; }
+  .step-in { background-color: var(--lamp); color: #2a1650; --fill: #fff; }
+  .row { grid-template-columns: 1fr; margin-top: 0.55rem; }
+  .card .row h3 { padding: 0; font-size: 0.9rem; }
+  .row button { font-size: 0.86rem; padding: 0.3rem 0.55rem; }
+  header { padding: 0.8rem 1rem; flex-wrap: wrap; gap: 0.2rem 1rem; }
+  header nav { order: 3; width: 100%; margin: 0; justify-content: space-between; font-size: 1rem; }
+  .switches { margin-left: auto; }
+  body { font-size: 1.0625rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .more, .cover, .cover-bar i, .scrim, .hero > * { transition: none; }
+  .awake.screen p, .awake .step-in { animation: none !important; }
+  :is(.button, .skip, .step-in, .row button, .switches button:not(.cord)), :is(.button, .skip, .step-in, .row button, .switches button:not(.cord))::before, .links a, .used a, a.plain, .again, header nav a { transition: none !important; }
+}
