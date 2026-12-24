@@ -1,10 +1,26 @@
 
-  import { defineConfig } from 'vite';
+  import { defineConfig, loadEnv, type Plugin } from 'vite';
   import react from '@vitejs/plugin-react-swc';
   import path from 'path';
 
+  /** Runs api/contact.ts during local development, the way Vercel does once it is live. */
+  const contact = (): Plugin => ({
+    name: 'contact-api',
+    configureServer(server) {
+      Object.assign(process.env, loadEnv('development', process.cwd(), ['GMAIL_']));
+      server.middlewares.use('/api/contact', (req, res) => {
+        let body = '';
+        req.on('data', (c) => (body += c)).on('end', async () => {
+          const { POST } = await server.ssrLoadModule('/api/contact.ts');
+          const r: Response = await POST(new Request('http://localhost/api/contact', { method: 'POST', body: body || ' ' }));
+          res.writeHead(r.status, { 'Content-Type': 'application/json' }).end(await r.text());
+        });
+      });
+    },
+  });
+
   export default defineConfig({
-    plugins: [react()],
+    plugins: [react(), contact()],
     resolve: {
       extensions: ['.js', '.jsx', '.ts', '.tsx', '.json'],
       alias: {
