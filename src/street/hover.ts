@@ -1,5 +1,5 @@
 /** Buttons fill with colour from the spot where the pointer comes in, and empty towards where it leaves. */
-const BUTTONS = '.button, .skip, .step-in, .row button, .switches button:not(.cord)';
+const BUTTONS = '.button, .skip, .step-in, .row button';
 
 export function fillButtons() {
   const off = new AbortController();

@@ -44,6 +44,31 @@ export async function play(name: SoundName, { rate = 1, volume = 0.7 } = {}) {
   }
 }
 
+/** The glass wind bell, made of a few high notes that fade at their own speed. A brush of the mouse can't start sound on a page nobody has clicked yet. */
+export async function chime(strength: number) {
+  if (!on || (strength < 1 && ctx?.state !== 'running')) return;
+  try {
+    ctx ??= new AudioContext();
+    if (ctx.state === 'suspended') await ctx.resume();
+    const c = ctx;
+    const strikes = strength < 1 ? [0] : [0, 0.17, 0.46];
+    strikes.forEach((wait, n) => [[2093, 0.5, 1.9], [4310, 0.22, 1.1], [6890, 0.1, 0.5]].forEach(([pitch, loud, fade]) => {
+      const t = c.currentTime + wait;
+      const level = 0.16 * strength * loud * (1 - n * 0.28);
+      const gain = new GainNode(c, { gain: 0 });
+      gain.gain.setValueAtTime(0, t);
+      gain.gain.linearRampToValueAtTime(level, t + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+      const o = new OscillatorNode(c, { frequency: pitch * [1, 1.122, 0.944][n] });
+      o.connect(gain).connect(c.destination);
+      o.start(t);
+      o.stop(t + fade);
+    }));
+  } catch {
+    /* A page without sound still works. */
+  }
+}
+
 /** The van's engine and the sea have no recordings: a low rumble and slow washes of noise, built here. */
 let hum: { engine: GainNode; pitch: AudioParam[]; sea: GainNode } | null = null;
 function build(c: AudioContext) {

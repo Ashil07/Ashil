@@ -33,12 +33,7 @@ header nav { display: flex; gap: clamp(0.8rem, 2vw, 1.8rem); margin-left: auto; 
 header nav a { color: var(--paper); text-decoration: none; padding: 0.35rem 0; background: linear-gradient(var(--lamp), var(--lamp)) 0 100% / 0 2px no-repeat; }
 header nav a:is(:hover, :focus-visible, [aria-current]) { color: #fff; background-size: 100% 2px; }
 .switches { display: flex; gap: 0.5rem; }
-.switches button:not(.cord) { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border: 0; border-radius: 50%; background-color: var(--enamel); color: var(--dim); cursor: pointer; --fill: var(--lamp); --on: #2a1650; }
-.switches button:not(.cord)[aria-pressed='true']:not(.filled) { color: var(--lamp); }
-.switches svg { width: 1.35rem; fill: currentColor; }
-.switches .line { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-
-/* The lamp: it hangs from the top edge, and its cord is the light switch (cord.ts moves it). */
+/* The lamp and the wind bell hang from the top edge: one is the light switch, the other the sound (cord.ts moves them). */
 .cord { position: relative; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; background: none; cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; }
 .cord.held { cursor: grabbing; }
 .cord:focus { outline: 0; }
@@ -50,12 +45,29 @@ header nav a:is(:hover, :focus-visible, [aria-current]) { color: #fff; backgroun
 .cord .bead path { fill: #f0b429; stroke: #2a1650; stroke-width: 1.8; stroke-linejoin: round; transition: fill 0.25s; }
 .cord .bead .cap { fill: #fff1d6; }
 .cord:is(:hover, .held) .bead path:not(.cap) { fill: #ffdc6b; }
-.cord:focus-visible .bead .grab { stroke: var(--lamp); stroke-width: 3; }
+.cord:focus-visible .bead .grab { stroke: var(--lamp); stroke-width: 3 !important; }
 .cord .shade { fill: #ea4530; stroke: #2a1650; stroke-width: 1.8; stroke-linejoin: round; }
 .cord .bulb { fill: #a79fd0; stroke: #2a1650; stroke-width: 1.8; transition: fill 0.3s; }
 .cord .shine { fill: #ffe28a; opacity: 0; pointer-events: none; filter: blur(9px); transition: opacity 0.35s; }
 .cord[aria-pressed='true'] .bulb { fill: #ffe89a; }
 .cord[aria-pressed='true'] .shine { opacity: 0.75; }
+.chime .bead .grab { fill: transparent; stroke-width: 0; }
+.chime .bead path, .chime .bead rect:not(.grab) { transition: fill 0.35s, stroke 0.35s; }
+.chime .bead .glass, .chime:is(:hover, .held) .bead .glass { fill: #8a83b5; fill-opacity: 0.92; }
+.chime .bead .fish, .chime:is(:hover, .held) .bead .fish { fill: #6a6296; stroke: none; }
+.chime .bead .glint, .chime .bead .wave, .chime .bead .tail { fill: none !important; stroke-linecap: round; }
+.chime .bead .glint { stroke: #ffffffa8; }
+.chime .bead .tail { stroke: #2a1650; stroke-width: 2.2; }
+.chime .strip rect:not(.grab) { fill: #cfc8e6; stroke: #2a1650; stroke-width: 1.8; }
+.chime .bead .mark, .chime:is(:hover, .held) .bead .mark { fill: #2a1650; stroke: none; }
+.chime .bead .wave { stroke-width: 1.5; }
+.chime[aria-pressed='true'] .bead .glass, .chime[aria-pressed='true']:is(:hover, .held) .bead .glass { fill: #7fe0ee; }
+.chime[aria-pressed='true'] .bead .fish, .chime[aria-pressed='true']:is(:hover, .held) .bead .fish { fill: #ea4530; }
+.chime[aria-pressed='true'] .strip rect { fill: #fff1d6; }
+/* A little wind while the sound is on. */
+.chime .strip { transform-origin: 0 16px; }
+.chime[aria-pressed='true'] .strip { animation: breeze 3.6s ease-in-out infinite alternate; }
+@keyframes breeze { 0% { rotate: -5deg; } 45% { rotate: 3deg; } 60% { rotate: 1deg; } 100% { rotate: 7deg; } }
 
 .stop { scroll-margin-top: -17.5vh; min-height: 135vh; padding: 0 clamp(1rem, 6vw, 6rem); display: flex; align-items: center; }
 .hero { position: relative; z-index: 1; min-height: 135vh; }
@@ -103,19 +115,19 @@ header nav a { transition: background-size 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), 
 
 .button { display: inline-block; border: 0; cursor: pointer; padding: 0.68rem 1.25rem; font: 800 1rem/1.2 'Rounded', sans-serif; text-decoration: none; background-color: var(--lamp); color: #2a1650; border-radius: 999px; box-shadow: 0 3px 0 var(--side, #b3761a); --fill: #cf2440; --on: #fff; }
 /* The hover fill: a disc of --fill grows from --x --y until it covers the button (hover.ts places it). */
-.button, .row button, .switches button:not(.cord) { position: relative; }
-.button, .skip, .step-in, .row button, .switches button:not(.cord) { isolation: isolate; overflow: clip; transition: color 0.3s, translate 0.3s, scale 0.15s, box-shadow 0.3s, opacity 0.3s, visibility 0.3s; }
-:is(.button, .skip, .step-in, .row button, .switches button:not(.cord))::before {
+.button, .row button { position: relative; }
+.button, .skip, .step-in, .row button { isolation: isolate; overflow: clip; transition: color 0.3s, translate 0.3s, scale 0.15s, box-shadow 0.3s, opacity 0.3s, visibility 0.3s; }
+:is(.button, .skip, .step-in, .row button)::before {
   content: ''; position: absolute; z-index: -1; left: 0; top: 0; width: var(--d, 0); height: var(--d, 0); margin: calc(var(--d, 0px) / -2); border-radius: 50%; background: var(--fill); pointer-events: none;
   transform: translate(var(--x, 0), var(--y, 0)) scale(0); transition: transform 0.55s cubic-bezier(0.45, 0, 0.55, 1);
 }
-.filled:is(.button, .skip, .step-in, .row button, .switches button:not(.cord)) { color: var(--on); }
-.filled:is(.button, .skip, .step-in, .row button, .switches button:not(.cord))::before { transform: translate(var(--x), var(--y)) scale(1); transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.filled:is(.button, .skip, .step-in, .row button) { color: var(--on); }
+.filled:is(.button, .skip, .step-in, .row button)::before { transform: translate(var(--x), var(--y)) scale(1); transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.3, 1); }
 .placing::before { transition: none !important; }
 .button.filled { translate: 0 -2px; box-shadow: 0 5px 0 var(--side-on, #7c1230); }
 .skip.filled, .step-in.filled { translate: 0 -1px; }
 .button:active { translate: 0 3px; scale: 0.97; box-shadow: 0 0 0 transparent; }
-.skip:active, .step-in:active, .row button:active, .switches button:not(.cord):active { scale: 0.95; }
+.skip:active, .step-in:active, .row button:active:active { scale: 0.95; }
 /* Text links draw their line from the left. */
 .links a, .used a, a.plain, .again { text-decoration: none; background: linear-gradient(currentColor, currentColor) 0 100% / 35% 1px no-repeat; padding-bottom: 0.15em; transition: background-size 0.4s cubic-bezier(0.2, 0.7, 0.3, 1), color 0.3s; }
 :is(.links a, .used a, a.plain, .again):is(:hover, :focus-visible) { background-size: 100% 1px; }
@@ -216,8 +228,9 @@ form .button { justify-self: start; margin-top: 0.2rem; }
   body { font-size: 1.0625rem; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .chime .strip { animation: none !important; }
   html { scroll-behavior: auto; }
   .more, .cover, .cover-bar i, .scrim, .hero > * { transition: none; }
   .awake.screen p, .awake .step-in { animation: none !important; }
-  :is(.button, .skip, .step-in, .row button, .switches button:not(.cord)), :is(.button, .skip, .step-in, .row button, .switches button:not(.cord))::before, .links a, .used a, a.plain, .again, header nav a { transition: none !important; }
+  :is(.button, .skip, .step-in, .row button), :is(.button, .skip, .step-in, .row button)::before, .links a, .used a, a.plain, .again, header nav a { transition: none !important; }
 }

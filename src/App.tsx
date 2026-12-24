@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { me, papers, series, shops, stops, winId, wins, type Shop } from './street/content';
-import { ambience, play, setSound, soundIsOn } from './street/sound';
+import { ambience, chime, play, setSound, soundIsOn } from './street/sound';
 import { makeCord } from './street/cord';
 import { fillButtons } from './street/hover';
 import { ProjectForm } from './street/ProjectForm';
@@ -209,12 +209,20 @@ export default function App() {
   /* Pull once for daylight, again for night. */
   const cord = useRef<HTMLButtonElement>(null);
   const dayNow = useRef(false);
-  useEffect(() => makeCord(cord.current!, () => {
+  useEffect(() => makeCord(cord.current!, { from: 16, long: 74, short: 30, onPull: () => {
     dayNow.current = !dayNow.current;
     void play('click', { rate: dayNow.current ? 1.1 : 0.85 });
     street.current?.setDay(dayNow.current);
     setDay(dayNow.current);
-  }), []);
+  } }), []);
+
+  /* The wind bell turns the sound on and off. It rings as it comes on, and softly when the mouse brushes it. */
+  const bell = useRef<HTMLButtonElement>(null);
+  useEffect(() => makeCord(bell.current!, { from: 0, long: 30, short: 11, onBrush: () => void chime(0.35), onPull: () => {
+    setSound(!soundIsOn());
+    setSoundOn(soundIsOn());
+    void chime(1);
+  } }), []);
 
   useEffect(() => {
     const close = (e: KeyboardEvent) => {
@@ -249,8 +257,24 @@ export default function App() {
           ))}
         </nav>
         <div className="switches">
-          <button type="button" aria-pressed={sound} aria-label="Sound" title={sound ? 'Turn sound off' : 'Turn sound on'} onClick={() => { setSound(!sound); setSoundOn(!sound); void play('click'); }}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z" />{sound ? <path className="line" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" /> : <path className="line" d="m16 9.5 5 5m0-5-5 5" />}</svg>
+          <button type="button" className="cord chime" ref={bell} aria-pressed={sound} aria-label="Sound" title={sound ? 'Pull to turn sound off' : 'Pull to turn sound on'}>
+            <svg aria-hidden="true"><g>
+              <path className="string grab" />
+              <path className="string edge" />
+              <path className="string" />
+              <g className="bead">
+                <rect className="grab" x="-20" y="-10" width="40" height="64" rx="12" />
+                <g className="strip">
+                  <path className="tail" d="M0 14v10" />
+                  <rect x="-7" y="23" width="14" height="25" rx="1.5" />
+                  <path className="mark" d="M-5 33.7v3.6h1.9l2.7 2.3v-8.2l-2.7 2.3z" />
+                  <path className="wave" d={sound ? 'M1.8 33.3a3 3 0 0 1 0 4.4' : 'm2.2 34.2 2.5 2.5m0-2.5-2.5 2.5'} />
+                </g>
+                <path className="glass" d="M-6.5 19q-6-4-6-10.5a12.5 11 0 0 1 25 0q0 6.5-6 10.5z" />
+                <path className="fish" d="M-5 11q4-5 8-.6l3-2.4-.7 3.2.7 3-3-1.8q-4 3.2-8-1.4z" />
+                <path className="glint" d="M-8.6 7.5a8 7 0 0 1 4-4.6" />
+              </g>
+            </g></svg>
           </button>
           <button type="button" className="cord" ref={cord} aria-pressed={day} aria-label="Daylight" title={day ? 'Pull for night' : 'Pull for daylight'}>
             <svg aria-hidden="true"><g>
